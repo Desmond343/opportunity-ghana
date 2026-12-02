@@ -2,10 +2,6 @@ import React, { useState } from 'react';
 import { useAuth } from '../services/authContext';
 import { EDUCATION_LEVELS } from '../data/categories';
 import {
-  Compass,
-  Mail,
-  Lock,
-  User,
   ArrowRight,
   ExternalLink,
   Copy,
@@ -137,10 +133,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
 
   return (
     <div className="max-w-md mx-auto px-4 py-12 space-y-6">
-      {/* Brand icon */}
-      <div className="text-center space-y-2">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-sm">
-          <Compass className="w-6 h-6 text-emerald-200" />
+      {/* Official Brand Logo */}
+      <div className="text-center space-y-2.5">
+        <div className="flex justify-center pb-1">
+          <img
+            src="/icon-192.png"
+            alt="Opportunity Ghana"
+            className="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-2xl object-contain bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs"
+          />
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 font-space">
           {isLogin ? 'Welcome Back' : 'Create Your Account'}
