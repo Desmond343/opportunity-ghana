@@ -134,7 +134,7 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
             Verified Email Dispatch Engine
           </span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight font-space">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           Email Opportunity Alert Preferences
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">

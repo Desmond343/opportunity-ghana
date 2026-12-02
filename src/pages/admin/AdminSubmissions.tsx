@@ -411,7 +411,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                 <Inbox className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-space">
+                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                   Submissions & Verification Queue
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -448,7 +448,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               </span>
               <Clock className="w-4 h-4 text-amber-600 animate-pulse" />
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-2 font-space">
+            <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-2">
               {totalPendingCount}
             </p>
             <p className="text-[10px] text-amber-900 font-medium mt-1">
@@ -469,7 +469,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               </span>
               <Compass className="w-4 h-4 text-slate-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2 font-space">
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
               {pendingOpportunitiesCount}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">Scholarships, jobs & grants</p>
@@ -488,7 +488,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               </span>
               <BookOpen className="w-4 h-4 text-slate-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2 font-space">
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
               {pendingResourcesCount}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">Bootcamps & certifications</p>
@@ -508,7 +508,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               </span>
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-2 font-space">
+            <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-2">
               {unifiedItems.filter((i) => i.status === 'approved').length}
             </p>
             <p className="text-[10px] text-emerald-800 mt-1">Approved submissions</p>
@@ -703,12 +703,12 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
                       <td className="py-3.5 px-3">
                         <div className="font-medium text-slate-800">{sub.submittedByName}</div>
-                        <div className="text-[11px] text-slate-400 font-mono truncate max-w-[130px]">
+                        <div className="text-[11px] text-slate-400 truncate max-w-[130px]">
                           {sub.submittedByEmail}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-slate-500 text-[11px] whitespace-nowrap">
                         {new Date(sub.submittedAt).toLocaleDateString('en-GB')}
                       </td>
 
@@ -765,7 +765,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
             <div className="bg-slate-900 text-white p-5 sm:p-6 flex items-center justify-between">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116] font-space">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116]">
                     {selectedItem.type.toUpperCase()} SUBMISSION REVIEW
                   </span>
                   <span
@@ -780,7 +780,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                     {selectedItem.status}
                   </span>
                 </div>
-                <h3 className="text-base sm:text-lg font-bold font-space truncate max-w-xl">
+                <h3 className="text-base sm:text-lg font-bold truncate max-w-xl">
                   {selectedItem.title}
                 </h3>
               </div>
@@ -901,7 +901,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         type="url"
                         value={editFormData.applicationUrl || editFormData.enrollmentUrl || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value, enrollmentUrl: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-mono"
+                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
                       />
                     </div>
 
@@ -992,7 +992,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px] font-semibold uppercase">Application Deadline</span>
-                          <span className="font-bold text-slate-900 font-mono">
+                          <span className="font-bold text-slate-900">
                             {selectedItem.originalOpp.deadline
                               ? new Date(selectedItem.originalOpp.deadline).toLocaleDateString('en-GB')
                               : 'Open / Rolling'}
@@ -1063,7 +1063,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       {/* Source URL if different from application URL */}
                       {selectedItem.originalOpp.sourceUrl && selectedItem.originalOpp.sourceUrl !== selectedItem.applicationUrl && (
                         <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
-                          <div className="truncate pr-3 font-mono text-slate-700">
+                          <div className="truncate pr-3 text-slate-700">
                             <span className="font-bold mr-1">Official Source Website:</span> {selectedItem.originalOpp.sourceUrl}
                           </div>
                           <a
@@ -1119,7 +1119,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   {/* Application Link with Test Button */}
                   {selectedItem.applicationUrl && (
                     <div className="flex items-center justify-between p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs">
-                      <div className="truncate pr-3 font-mono text-emerald-950">
+                      <div className="truncate pr-3 text-emerald-950">
                         <span className="font-bold mr-1">Link:</span> {selectedItem.applicationUrl}
                       </div>
                       <a
@@ -1145,8 +1145,8 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600">
                   <div>Name: <strong className="text-slate-800">{selectedItem.submittedByName}</strong></div>
                   <div>Email: <strong className="text-slate-800">{selectedItem.submittedByEmail}</strong></div>
-                  <div>Submitted Date: <span className="font-mono text-slate-600">{new Date(selectedItem.submittedAt).toLocaleString('en-GB')}</span></div>
-                  <div>Database ID: <span className="font-mono text-slate-500">{selectedItem.id}</span></div>
+                  <div>Submitted Date: <span className="text-slate-600">{new Date(selectedItem.submittedAt).toLocaleString('en-GB')}</span></div>
+                  <div>Database ID: <span className="text-slate-500">{selectedItem.id}</span></div>
                 </div>
 
                 {selectedItem.rejectionReason && (
@@ -1202,7 +1202,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   </div>
 
                   <div className="text-center space-y-1.5">
-                    <h4 className="text-base font-bold text-slate-900 font-space">
+                    <h4 className="text-base font-bold text-slate-900">
                       Approve and publish this submission?
                     </h4>
                     <p className="text-xs text-slate-600 leading-relaxed">
@@ -1264,7 +1264,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   </div>
 
                   <div className="text-center space-y-1.5">
-                    <h4 className="text-base font-bold text-slate-900 font-space">
+                    <h4 className="text-base font-bold text-slate-900">
                       Reject this submission?
                     </h4>
                     <p className="text-xs text-slate-600 leading-relaxed">

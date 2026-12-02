@@ -229,7 +229,7 @@ export const CardVisualHeader: React.FC<CardVisualHeaderProps> = ({
           <div className="relative z-10 space-y-0.5 max-w-[90%] md:max-w-[85%]">
             <div className="flex items-center gap-1">
               <span
-                className="text-[8.5px] md:text-[10px] font-extrabold uppercase tracking-wider md:tracking-widest font-space block truncate"
+                className="text-[8.5px] md:text-[10px] font-extrabold uppercase tracking-wider md:tracking-widest block truncate"
                 style={{ color: gradient.accentColor }}
               >
                 {gradient.name}
@@ -237,7 +237,7 @@ export const CardVisualHeader: React.FC<CardVisualHeaderProps> = ({
             </div>
 
             {subtitle && (
-              <p className="hidden md:block text-xs font-bold text-white/95 truncate font-space">
+              <p className="hidden md:block text-xs font-bold text-white/95 truncate">
                 {subtitle}
               </p>
             )}

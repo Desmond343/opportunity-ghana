@@ -231,7 +231,7 @@ export const InstallAppPrompt: React.FC<InstallAppPromptProps> = ({
                     <Sparkles className="w-3 h-3" /> Official Progressive Web App
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-white font-space mt-0.5">
+                <h3 className="text-lg font-bold text-white mt-0.5">
                   Install Opportunity Ghana
                 </h3>
                 <p className="text-xs text-emerald-100/90 mt-1 max-w-md">

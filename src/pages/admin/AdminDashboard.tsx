@@ -107,7 +107,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight font-space">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             Opportunity Ghana CMS Dashboard
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -158,7 +158,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Opportunities</p>
             <Compass className="w-4 h-4 text-slate-400 dark:text-slate-500 group-hover:text-emerald-700 dark:group-hover:text-emerald-400" />
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2">
             {metrics?.totalOpportunities ?? 0}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Across all statuses and categories</p>
@@ -173,7 +173,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Published</p>
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <p className="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-2">
             {metrics?.publishedCount ?? 0}
           </p>
           <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-1">Active &amp; visible on public website</p>
@@ -188,7 +188,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Pending Review</p>
             <Hourglass className="w-4 h-4 text-amber-500" />
           </div>
-          <p className="text-3xl font-extrabold text-amber-600 dark:text-amber-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-amber-600 dark:text-amber-400 mt-2">
             {metrics?.pendingReviewCount ?? 0}
           </p>
           <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-1">Awaiting admin review &amp; publishing</p>
@@ -203,7 +203,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Closing Soon</p>
             <Clock className="w-4 h-4 text-rose-500 animate-pulse" />
           </div>
-          <p className="text-3xl font-extrabold text-rose-700 dark:text-rose-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-rose-700 dark:text-rose-400 mt-2">
             {metrics?.closingSoonCount ?? 0}
           </p>
           <p className="text-[11px] text-rose-800 dark:text-rose-300 mt-1">Closes in ≤ 7 days</p>
@@ -218,7 +218,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Closed Opportunities</p>
             <Archive className="w-4 h-4 text-slate-400 dark:text-slate-500" />
           </div>
-          <p className="text-3xl font-extrabold text-slate-600 dark:text-slate-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-slate-600 dark:text-slate-400 mt-2">
             {metrics?.closedCount ?? 0}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Deadline passed; alternatives offered</p>
@@ -233,7 +233,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Resources</p>
             <BookOpen className="w-4 h-4 text-slate-400 dark:text-slate-500 group-hover:text-emerald-700 dark:group-hover:text-emerald-400" />
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2">
             {metrics?.totalResources ?? 0}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Free &amp; paid courses, certs &amp; bootcamps</p>
@@ -248,7 +248,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Pending Submissions</p>
             <Inbox className="w-4 h-4 text-indigo-500" />
           </div>
-          <p className="text-3xl font-extrabold text-indigo-700 dark:text-indigo-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-indigo-700 dark:text-indigo-400 mt-2">
             {metrics?.pendingSubmissionsCount ?? 0}
           </p>
           <p className="text-[11px] text-indigo-800 dark:text-indigo-300 mt-1">
@@ -265,7 +265,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Users</p>
             <Users className="w-4 h-4 text-slate-400 dark:text-slate-500" />
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2">
             {metrics?.totalUsers ?? 0}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Students, jobseekers &amp; editors</p>
@@ -280,7 +280,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Reports Requiring Attention</p>
             <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
           </div>
-          <p className="text-3xl font-extrabold text-rose-700 dark:text-rose-400 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-rose-700 dark:text-rose-400 mt-2">
             {metrics?.openReportsCount ?? 0}
           </p>
           <p className="text-[11px] text-rose-800 dark:text-rose-300 mt-1">Dead links, expired items &amp; feedback</p>
@@ -295,7 +295,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Skills & Tracks</p>
             <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400 group-hover:scale-110 transition-transform" />
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2 font-space">
+          <p className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 mt-2">
             {skillsCount}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Verified skills across 6 categories</p>
@@ -337,35 +337,35 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4">
             <div className="bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded-xl border border-emerald-100 dark:border-emerald-900/60">
               <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Published</p>
-              <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">
                 {metrics?.successStoriesMetrics?.published ?? 0}
               </p>
               <p className="text-[10px] text-emerald-600 dark:text-emerald-500">Live on website</p>
             </div>
             <div className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
               <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">Draft</p>
-              <p className="text-xl font-black text-slate-700 dark:text-slate-200 mt-0.5 font-space">
+              <p className="text-xl font-black text-slate-700 dark:text-slate-200 mt-0.5">
                 {metrics?.successStoriesMetrics?.draft ?? 0}
               </p>
               <p className="text-[10px] text-slate-500">Private / Editing</p>
             </div>
             <div className="bg-amber-50/70 dark:bg-amber-950/40 p-2.5 rounded-xl border border-amber-100 dark:border-amber-900/60">
               <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 uppercase">Pending</p>
-              <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">
                 {metrics?.successStoriesMetrics?.pending ?? 0}
               </p>
               <p className="text-[10px] text-amber-600 dark:text-amber-500">Awaiting review</p>
             </div>
             <div className="bg-rose-50/70 dark:bg-rose-950/40 p-2.5 rounded-xl border border-rose-100 dark:border-rose-900/60">
               <p className="text-[10px] font-bold text-rose-700 dark:text-rose-300 uppercase">Rejected</p>
-              <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-0.5">
                 {metrics?.successStoriesMetrics?.rejected ?? 0}
               </p>
               <p className="text-[10px] text-rose-600 dark:text-rose-500">Not approved</p>
             </div>
             <div className="bg-purple-50/70 dark:bg-purple-950/40 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900/60">
               <p className="text-[10px] font-bold text-purple-700 dark:text-purple-300 uppercase">Archived</p>
-              <p className="text-xl font-black text-purple-600 dark:text-purple-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-purple-600 dark:text-purple-400 mt-0.5">
                 {metrics?.successStoriesMetrics?.archived ?? 0}
               </p>
               <p className="text-[10px] text-purple-600 dark:text-purple-500">Stored history</p>
@@ -403,28 +403,28 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
             <div className="bg-slate-50/70 dark:bg-slate-800/40 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800/60">
               <p className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Total Registered</p>
-              <p className="text-xl font-black text-slate-900 dark:text-white mt-0.5 font-space">
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
                 {subscriberMetrics?.total ?? 0}
               </p>
               <p className="text-[10px] text-slate-500">All submissions</p>
             </div>
             <div className="bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded-xl border border-emerald-100 dark:border-emerald-900/60">
               <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Active</p>
-              <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">
                 {subscriberMetrics?.active ?? 0}
               </p>
               <p className="text-[10px] text-emerald-600 dark:text-emerald-500">Receives daily alerts</p>
             </div>
             <div className="bg-amber-50/70 dark:bg-amber-950/40 p-2.5 rounded-xl border border-amber-100 dark:border-amber-900/60">
               <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 uppercase">New This Month</p>
-              <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">
                 {subscriberMetrics?.newThisMonth ?? 0}
               </p>
               <p className="text-[10px] text-amber-600 dark:text-amber-500">Recent registrations</p>
             </div>
             <div className="bg-slate-100/70 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/60">
               <p className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Unsubscribed</p>
-              <p className="text-xl font-black text-slate-600 dark:text-slate-400 mt-0.5 font-space">
+              <p className="text-xl font-black text-slate-600 dark:text-slate-400 mt-0.5">
                 {subscriberMetrics?.unsubscribed ?? 0}
               </p>
               <p className="text-[10px] text-slate-500">Opted out</p>
@@ -438,7 +438,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider font-space">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
               Publishing Lifecycle: Create → Draft → Review → Verify → Publish → Update → Close
             </h2>
           </div>
@@ -533,7 +533,7 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
                       >
                         {item.type}
                       </span>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500">
                         {new Date(item.submittedAt).toLocaleDateString('en-GB')}
                       </span>
                     </div>

@@ -457,11 +457,11 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             <span className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60">
               <Mail className="w-4 h-4" />
             </span>
-            <span className="text-xs font-bold text-[#006B3F] dark:text-emerald-400 uppercase tracking-wider font-space">
+            <span className="text-xs font-bold text-[#006B3F] dark:text-emerald-400 uppercase tracking-wider">
               Notification Engine
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight font-space">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             Email Subscribers
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
@@ -515,7 +515,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                     className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-[#006B3F] dark:hover:text-emerald-300 rounded-xl flex items-center justify-between cursor-pointer"
                   >
                     <span>Export All Subscribers</span>
-                    <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md font-mono text-slate-500">
+                    <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md text-slate-500">
                       {metrics.total}
                     </span>
                   </button>
@@ -525,7 +525,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                     className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-[#006B3F] dark:hover:text-emerald-300 rounded-xl flex items-center justify-between cursor-pointer"
                   >
                     <span>Export Filtered Results</span>
-                    <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/60 text-[#006B3F] dark:text-emerald-300 px-1.5 py-0.5 rounded-md font-mono">
+                    <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/60 text-[#006B3F] dark:text-emerald-300 px-1.5 py-0.5 rounded-md">
                       {totalCount}
                     </span>
                   </button>
@@ -602,7 +602,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-space">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Google Sheets Integration
                 </h2>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-[#006B3F] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -809,7 +809,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-space">
+            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
               {metrics.total.toLocaleString()}
             </span>
           </div>
@@ -827,7 +827,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-[#006B3F] dark:text-emerald-400 font-space">
+            <span className="text-2xl sm:text-3xl font-extrabold text-[#006B3F] dark:text-emerald-400">
               {metrics.active.toLocaleString()}
             </span>
           </div>
@@ -845,7 +845,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-700 dark:text-slate-300 font-space">
+            <span className="text-2xl sm:text-3xl font-extrabold text-slate-700 dark:text-slate-300">
               {metrics.unsubscribed.toLocaleString()}
             </span>
           </div>
@@ -863,7 +863,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-amber-600 dark:text-amber-400 font-space">
+            <span className="text-2xl sm:text-3xl font-extrabold text-amber-600 dark:text-amber-400">
               {metrics.newThisMonth.toLocaleString()}
             </span>
           </div>
@@ -1008,7 +1008,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
       <div className="bg-white dark:bg-[#141B29] border border-slate-200/90 dark:border-slate-800 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xs">
         <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-space">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
               Subscribers Directory
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1027,7 +1027,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         ) : subscribers.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <Mail className="w-10 h-10 text-slate-400 mx-auto opacity-70" />
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white font-space">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
               No Subscribers Found
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
@@ -1119,7 +1119,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                               : 'Unknown'}
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-400 block font-mono pl-5">
+                        <span className="text-[10px] text-slate-400 block pl-5">
                           {sub.createdAt
                             ? new Date(sub.createdAt).toLocaleTimeString([], {
                                 hour: '2-digit',
@@ -1255,7 +1255,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-[#0F9D58]" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Spreadsheet Settings
                 </h3>
               </div>

@@ -372,7 +372,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                 <Briefcase className="w-5 h-5 text-emerald-700" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-900 font-space">
+                <h2 className="text-base font-bold text-slate-900">
                   {isEditing ? 'Edit Opportunity Listing' : 'Create Opportunity'}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -826,7 +826,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       value={applicationUrl}
                       onChange={(e) => setApplicationUrl(e.target.value)}
                       placeholder="https://tullowscholarships.org/apply"
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden font-mono"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden"
                     />
                   </div>
 
@@ -868,7 +868,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       type="time"
                       value={deadlineTime}
                       onChange={(e) => setDeadlineTime(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden font-medium font-mono"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden font-medium"
                     />
                   </div>
 
@@ -943,7 +943,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       value={sourceUrl}
                       onChange={(e) => setSourceUrl(e.target.value)}
                       placeholder="https://knust.edu.gh/announcements/mastercard-foundation-2026"
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden font-mono"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden"
                     />
                   </div>
 
@@ -971,7 +971,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       type="text"
                       disabled
                       value={new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-mono"
+                      className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500"
                     />
                   </div>
 
@@ -990,7 +990,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
 
                   {/* Section 26: Homepage Slideshow & Featured Controls */}
                   <div className="md:col-span-2 p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl space-y-3">
-                    <h4 className="text-xs font-bold text-emerald-950 font-space flex items-center gap-1.5">
+                    <h4 className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-[#006B3F]" />
                       <span>Homepage Display & Slideshow Controls</span>
                     </h4>

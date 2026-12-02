@@ -152,7 +152,7 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({
       {/* Top Banner / Heading */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
-          <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-serif">
+          <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-sans">
             {filters.category === 'Jobs'
               ? 'Verified Jobs in Ghana & Remote Roles'
               : filters.category === 'Internships'
@@ -179,7 +179,7 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({
               ? 'Practical Workforce Training, Upskilling & Bootcamps'
               : 'Browse Opportunities'}
           </h1>
-          <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 font-serif max-w-3xl">
+          <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 font-sans max-w-3xl">
             {filters.category === 'Jobs'
               ? 'Current, verified employment opportunities with verified employer career portals and Ghanaian eligibility.'
               : filters.category === 'Internships'
@@ -238,7 +238,7 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#006B3F] dark:bg-emerald-400" />
-            <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-[#006B3F] dark:text-emerald-400 font-space">
+            <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-[#006B3F] dark:text-emerald-400">
               Featured Scholarship Spotlight
             </h2>
           </div>

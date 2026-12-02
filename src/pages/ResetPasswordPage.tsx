@@ -174,7 +174,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
         <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-sm">
           <Compass className="w-6 h-6 text-emerald-200" />
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 font-space tracking-tight">
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           {resetSuccess ? 'Password Reset Complete' : 'Set New Password'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
@@ -209,7 +209,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Password Successfully Reset!
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -238,7 +238,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Invalid or Expired Link
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -278,7 +278,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
               <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
                 <KeyRound className="w-6 h-6" />
               </div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Reset Link Required
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -337,7 +337,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
               <div className="p-3 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/50 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>
-                  Setting new password for: <strong className="font-mono">{accountEmail}</strong>
+                  Setting new password for: <strong className="">{accountEmail}</strong>
                 </span>
               </div>
             )}

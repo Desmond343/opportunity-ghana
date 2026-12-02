@@ -190,7 +190,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
     }
 
     return (
-      <Badge variant="amber" className="font-mono font-bold">
+      <Badge variant="amber" className="font-bold">
         {formattedCost()}
       </Badge>
     );
@@ -257,12 +257,12 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
                 <div className="absolute inset-0 opacity-12 bg-[radial-gradient(#FCD116_1px,transparent_1px)] [background-size:16px_16px] pointer-events-none" />
                 <div className="relative z-10 space-y-2">
                   <span
-                    className="text-xs font-extrabold uppercase tracking-widest font-space"
+                    className="text-xs font-extrabold uppercase tracking-widest"
                     style={{ color: media.gradient.accentColor }}
                   >
                     {resource.category || 'Professional Development'}
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white font-space">
+                  <h2 className="text-xl sm:text-2xl font-bold text-white">
                     {resource.providerName || 'Certified Education Partner'}
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-300 font-medium line-clamp-1">
@@ -308,7 +308,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
               <VerificationBadge status={resource.verificationStatus || 'verified'} />
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111] dark:text-slate-100 font-serif leading-snug">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111] dark:text-slate-100 font-sans leading-snug">
               {resource.title}
             </h1>
 
@@ -458,7 +458,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         <div className="lg:col-span-2 space-y-6">
           {/* Curriculum Overview */}
           <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-4 shadow-xs">
-            <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-serif flex items-center gap-2">
+            <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
               <span>Course Curriculum Overview</span>
             </h2>
@@ -470,7 +470,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
             <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-4 shadow-xs">
               <div className="flex items-center gap-2">
                 <Award className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-                <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-serif">
+                <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-sans">
                   What You Will Learn &amp; Master
                 </h2>
               </div>
@@ -491,7 +491,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           {/* Who Should Enroll / Target Audience */}
           {targetAudiences.length > 0 && (
             <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-4 shadow-xs">
-              <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-serif flex items-center gap-2">
+              <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
                 <GraduationCap className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 <span>Who Should Enroll in This Course?</span>
               </h2>
@@ -510,7 +510,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           {(!resource.isFree || resource.costDescription || resource.paymentNotes) && (
             <section className="bg-gradient-to-br from-amber-50/70 via-white to-slate-50 dark:from-amber-950/20 dark:via-[#141B29] dark:to-slate-900 rounded-3xl border border-amber-200/80 dark:border-amber-800/50 p-6 sm:p-8 space-y-4 shadow-xs">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <h2 className="text-base font-bold text-amber-950 dark:text-amber-200 font-space flex items-center gap-2">
+                <h2 className="text-base font-bold text-amber-950 dark:text-amber-200 flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-400" />
                   <span>Verified Price &amp; Payment Transparency</span>
                 </h2>
@@ -528,7 +528,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                 <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-amber-100 dark:border-slate-700 shadow-2xs">
                   <p className="text-[10px] uppercase font-bold text-slate-400">Published Price</p>
-                  <p className="text-base font-black text-slate-900 dark:text-slate-100 font-mono mt-0.5">
+                  <p className="text-base font-black text-slate-900 dark:text-slate-100 mt-0.5">
                     {formattedCost()}
                   </p>
                 </div>
@@ -582,7 +582,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
             <section className="bg-emerald-50/60 dark:bg-emerald-950/20 rounded-3xl border border-emerald-200/80 dark:border-emerald-800/50 p-6 sm:p-8 space-y-3 shadow-xs">
               <div className="flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-                <h2 className="text-base font-bold text-emerald-950 dark:text-emerald-200 font-space">
+                <h2 className="text-base font-bold text-emerald-950 dark:text-emerald-200">
                   Ghana Accessibility &amp; Examination Notes
                 </h2>
               </div>
@@ -595,7 +595,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           {/* Skills You Will Master */}
           {skillsList.length > 0 && (
             <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-3 shadow-xs">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 <span>Skills You Will Master</span>
               </h2>
@@ -615,7 +615,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           {/* Prerequisites */}
           {prerequisitesList.length > 0 && (
             <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-3 shadow-xs">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 <span>Eligibility &amp; Prerequisites</span>
               </h2>
@@ -633,7 +633,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           {/* Languages & Subtitles */}
           {(resource.language || subtitlesList.length > 0) && (
             <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-3 shadow-xs">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Languages className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 <span>Language &amp; Subtitle Options</span>
               </h2>
@@ -656,7 +656,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         {/* Right Sidebar: Direct Enrollment & Provider Details */}
         <div className="space-y-6">
           <div className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 space-y-4 shadow-xs sticky top-24">
-            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider font-space">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
               Direct Enrollment Portal
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -704,7 +704,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
                     href={resource.officialCourseUrl || resource.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-indigo-800 dark:text-indigo-300 hover:underline truncate block font-mono font-bold"
+                    className="text-indigo-800 dark:text-indigo-300 hover:underline truncate block font-bold"
                   >
                     {resource.officialCourseUrl || resource.sourceUrl}
                   </a>
@@ -712,7 +712,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
               )}
 
               {resource.lastVerifiedAt && (
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">
                   Verified: {new Date(resource.lastVerifiedAt).toLocaleDateString('en-GB')}
                 </div>
               )}

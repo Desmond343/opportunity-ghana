@@ -181,7 +181,7 @@ export const AdminCompetitionResearch: React.FC<{ onNavigate: (path: string) => 
             <Trophy className="w-3.5 h-3.5" />
             <span>Nationwide Competition & Talent Discovery Engine</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111] font-space tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">
             Competitions & Talent Show Verification
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
@@ -241,7 +241,7 @@ export const AdminCompetitionResearch: React.FC<{ onNavigate: (path: string) => 
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <Search className="w-4 h-4 text-[#006B3F]" />
-              <h2 className="text-sm font-bold text-slate-900 font-space uppercase tracking-wider">
+              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                 Run Discovery & Web Verification Search
               </h2>
             </div>
@@ -379,7 +379,7 @@ export const AdminCompetitionResearch: React.FC<{ onNavigate: (path: string) => 
 
                   <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 font-space">
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200">
                         {candidate.subcategory}
                       </span>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
@@ -476,7 +476,7 @@ export const AdminCompetitionResearch: React.FC<{ onNavigate: (path: string) => 
                 </button>
               </div>
 
-              <h2 className="text-lg sm:text-xl font-bold mt-3 font-space">
+              <h2 className="text-lg sm:text-xl font-bold mt-3">
                 {selectedCandidate.title}
               </h2>
               <p className="text-xs text-slate-300 mt-1">
@@ -536,7 +536,7 @@ export const AdminCompetitionResearch: React.FC<{ onNavigate: (path: string) => 
 
               {/* Key Opportunity Metadata */}
               <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 font-space">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   Opportunity Summary
                 </h4>
                 <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-200/80">

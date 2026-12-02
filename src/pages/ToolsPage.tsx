@@ -19,10 +19,10 @@ export const ToolsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       <div className="border-b border-slate-200 dark:border-slate-800 pb-5">
-        <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-serif">
+        <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-sans">
           Career &amp; Opportunity Tools
         </h1>
-        <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 max-w-2xl leading-relaxed font-serif">
+        <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 max-w-2xl leading-relaxed font-sans">
           Interactive utilities to calculate scholarship eligibility, track approaching deadlines, and verify application requirements.
         </p>
       </div>
@@ -34,7 +34,7 @@ export const ToolsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
             <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/70 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shadow-2xs">
               <Calculator className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">Scholarship Eligibility Checker</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Scholarship Eligibility Checker</h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Estimate your qualification index for competitive undergraduate and postgraduate scholarships based on academic standing.
             </p>
@@ -94,7 +94,7 @@ export const ToolsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
             <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-700/60 text-blue-700 dark:text-blue-400 flex items-center justify-center shadow-2xs">
               <FileCheck className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">Application Document Checklist</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Application Document Checklist</h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Standard Ghana application packet checklist to ensure no required documents are missing before submission.
             </p>
@@ -135,7 +135,7 @@ export const ToolsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
             <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/70 border border-amber-200/70 dark:border-amber-700/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shadow-2xs">
               <Calendar className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">Ghana Opportunity Radar</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Ghana Opportunity Radar</h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Real-time countdown tracker for national scholarship windows (Government Scholarship Secretariat, GNPC, GETFund, Ashesi).
             </p>

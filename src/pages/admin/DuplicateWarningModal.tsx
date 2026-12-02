@@ -30,7 +30,7 @@ export const DuplicateWarningModal: React.FC<DuplicateWarningModalProps> = ({
               <ShieldAlert className="w-5 h-5 text-amber-700" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-amber-950 font-space flex items-center gap-2">
+              <h2 className="text-base font-bold text-amber-950 flex items-center gap-2">
                 <span>Possible Duplicate Detected</span>
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
                   {matches.length} Match{matches.length > 1 ? 'es' : ''}
@@ -103,7 +103,7 @@ export const DuplicateWarningModal: React.FC<DuplicateWarningModalProps> = ({
                       href={existingItem.applicationUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-emerald-700 hover:underline truncate block font-mono"
+                      className="text-emerald-700 hover:underline truncate block"
                     >
                       {existingItem.applicationUrl}
                     </a>

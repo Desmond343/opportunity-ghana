@@ -142,7 +142,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
             className="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-2xl object-contain bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs"
           />
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 font-space">
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
           {isLogin ? 'Welcome Back' : 'Create Your Account'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -168,7 +168,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
             </div>
 
             <div className="p-2.5 bg-white/90 dark:bg-slate-800/90 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono font-medium text-slate-700 dark:text-slate-200 truncate select-all">
+              <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate select-all">
                 {unauthorizedDomain}
               </span>
               <button

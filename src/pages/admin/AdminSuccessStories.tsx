@@ -361,7 +361,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight font-space">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Success Stories CMS Manager
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
@@ -443,7 +443,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Total Stories
           </p>
-          <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 font-space">
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
             {metrics.total}
           </p>
         </button>
@@ -462,7 +462,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
             </p>
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           </div>
-          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 font-space">
+          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
             {metrics.published}
           </p>
         </button>
@@ -478,7 +478,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Drafts (Private)
           </p>
-          <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1 font-space">
+          <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1">
             {metrics.draft}
           </p>
         </button>
@@ -494,7 +494,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
             Pending Review
           </p>
-          <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1 font-space">
+          <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
             {metrics.pending}
           </p>
         </button>
@@ -510,7 +510,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
           <p className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400">
             Rejected
           </p>
-          <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1 font-space">
+          <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
             {metrics.rejected}
           </p>
         </button>
@@ -526,7 +526,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
           <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-400">
             Archived
           </p>
-          <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mt-1 font-space">
+          <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mt-1">
             {metrics.archived}
           </p>
         </button>
@@ -576,7 +576,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
             <Award className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
               No Success Stories found in this view
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
@@ -756,7 +756,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white font-space">
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">
                   {editingStory ? 'Edit Success Story' : 'Create New Success Story'}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1016,7 +1016,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
                   )}
                 </div>
                 <div>
-                  <h2 className="text-lg font-black text-slate-900 dark:text-white font-space">
+                  <h2 className="text-lg font-black text-slate-900 dark:text-white">
                     {previewStory.storytellerName}
                   </h2>
                   {previewStory.storytellerRole && (
@@ -1044,14 +1044,14 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
 
               {previewStory.quote && (
                 <div className="bg-slate-50 dark:bg-[#0B0F17] rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 italic font-space">
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 italic">
                     "{previewStory.quote}"
                   </p>
                 </div>
               )}
 
               <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   {previewStory.title}
                 </h3>
                 <p>{previewStory.content}</p>

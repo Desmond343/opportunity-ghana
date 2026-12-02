@@ -91,7 +91,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
         <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-sm">
           <Compass className="w-6 h-6 text-emerald-200" />
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 font-space tracking-tight">
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           {submitted ? 'Check Your Email' : 'Forgot Password?'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
@@ -123,7 +123,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
                 <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Reset link sent to:</span>
               </div>
-              <p className="text-xs font-mono font-medium text-emerald-800 dark:text-emerald-300 break-all bg-white dark:bg-slate-900/80 px-2.5 py-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800">
+              <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 break-all bg-white dark:bg-slate-900/80 px-2.5 py-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800">
                 {sentEmail}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">

@@ -48,7 +48,7 @@ export const AuditHistoryModal: React.FC<AuditHistoryModalProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-emerald-700" />
-              <h2 className="text-base font-bold text-slate-900 font-space">
+              <h2 className="text-base font-bold text-slate-900">
                 Audit Trail & Change History
               </h2>
             </div>
@@ -99,7 +99,7 @@ export const AuditHistoryModal: React.FC<AuditHistoryModalProps> = ({
                             </span>
                           )}
                         </span>
-                        <span className="text-[11px] text-slate-400 font-mono">
+                        <span className="text-[11px] text-slate-400">
                           {formattedDate}
                         </span>
                       </div>
@@ -111,7 +111,7 @@ export const AuditHistoryModal: React.FC<AuditHistoryModalProps> = ({
                       )}
 
                       {log.changesSummary && (
-                        <p className="text-[11px] font-mono bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600">
+                        <p className="text-[11px] bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600">
                           {log.changesSummary}
                         </p>
                       )}

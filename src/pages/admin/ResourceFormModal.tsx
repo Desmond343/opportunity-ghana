@@ -299,7 +299,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
               <BookOpen className="w-5 h-5 text-indigo-700" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 font-space">
+              <h2 className="text-base font-bold text-slate-900">
                 {isEditing ? 'Edit Learning Resource' : 'Create Learning Resource'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -519,7 +519,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
                       value={imageSourceUrl}
                       onChange={(e) => setImageSourceUrl(e.target.value)}
                       placeholder="https://aws.amazon.com/certification/"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 font-mono"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800"
                     />
                   </div>
                 </div>
@@ -729,7 +729,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
                     value={enrollmentUrl}
                     onChange={(e) => setEnrollmentUrl(e.target.value)}
                     placeholder="https://coursera.org/professional-certificates/google-data-analytics"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-indigo-600 outline-hidden font-mono"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-indigo-600 outline-hidden"
                   />
                 </div>
               </div>
@@ -747,7 +747,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
                     value={sourceUrl}
                     onChange={(e) => setSourceUrl(e.target.value)}
                     placeholder="https://alxafrica.com/programmes"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-indigo-600 outline-hidden font-mono"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-indigo-600 outline-hidden"
                   />
                 </div>
 
@@ -771,7 +771,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
                     type="text"
                     disabled
                     value={new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-mono"
+                    className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500"
                   />
                 </div>
 

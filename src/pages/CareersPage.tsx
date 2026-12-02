@@ -67,10 +67,10 @@ export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             Workforce Intelligence &amp; Competencies
           </span>
         </div>
-        <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-serif">
+        <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-sans">
           Ghana Skills &amp; Career Competencies Library
         </h1>
-        <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 max-w-3xl leading-relaxed font-serif">
+        <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 max-w-3xl leading-relaxed font-sans">
           Explore verified skills across technology, business, agriculture, vocational trades, healthcare, hospitality, education, and creative industries. Discover practical tools, Ghanaian market context, and career pathways.
         </p>
       </div>
@@ -172,7 +172,7 @@ export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-4">
           <Compass className="w-10 h-10 text-slate-400 mx-auto" />
-          <h3 className="text-base font-bold text-slate-900 dark:text-white font-space">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
             No matching skills found
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">

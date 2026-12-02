@@ -61,7 +61,7 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 font-space">
+        <h1 className="text-xl font-bold text-slate-900">
           System Infrastructure & Administrator Diagnostics
         </h1>
         <p className="text-xs text-slate-500">
@@ -74,7 +74,7 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-emerald-700" />
-            <h2 className="text-sm font-bold text-slate-900 font-space">
+            <h2 className="text-sm font-bold text-slate-900">
               Authentication & Authorization Diagnostics
             </h2>
           </div>
@@ -95,7 +95,7 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
           </div>
         )}
 
-        <div className="font-mono bg-slate-900 text-slate-100 p-5 rounded-2xl space-y-2 border border-slate-800 text-xs shadow-inner">
+        <div className="bg-slate-900 text-slate-100 p-5 rounded-2xl space-y-2 border border-slate-800 text-xs shadow-inner">
           <div className="text-emerald-400 font-bold tracking-wider text-[11px] pb-1 border-b border-slate-800 uppercase">
             Authentication
           </div>
@@ -148,11 +148,11 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
           <p className="leading-relaxed">
             To provision an administrator account, run the trusted server script from the repository root:
           </p>
-          <code className="block p-2 bg-white rounded-lg border border-slate-200 text-slate-800 font-mono text-[10px]">
+          <code className="block p-2 bg-white rounded-lg border border-slate-200 text-slate-800 text-[10px]">
             npm run set-admin -- &lt;user-email&gt;
           </code>
           <p className="text-[10px] text-slate-500">
-            Example: <span className="font-mono">npm run set-admin -- aimarketing429@gmail.com</span>
+            Example: <span className="">npm run set-admin -- aimarketing429@gmail.com</span>
           </p>
         </div>
       </div>
@@ -245,7 +245,7 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
               Seasonal Theme Control (Christmas Experience)
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Auto-active window: Dec {CHRISTMAS_SEASON_CONFIG.seasonStart.day} – Jan {CHRISTMAS_SEASON_CONFIG.seasonEnd.day}. Global default can also be changed in <code className="font-mono text-slate-700">src/config/christmasConfig.ts</code>.
+              Auto-active window: Dec {CHRISTMAS_SEASON_CONFIG.seasonStart.day} – Jan {CHRISTMAS_SEASON_CONFIG.seasonEnd.day}. Global default can also be changed in <code className="text-slate-700">src/config/christmasConfig.ts</code>.
             </p>
           </div>
           <span

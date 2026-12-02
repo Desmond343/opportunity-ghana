@@ -87,7 +87,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
         <div className="text-center space-y-4">
           <div className="w-10 h-10 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
           <div>
-            <p className="text-sm font-bold text-slate-800 dark:text-slate-100 font-space">
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
               Opportunity Ghana CMS
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -109,7 +109,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
           </div>
 
           <div className="space-y-3">
-            <h1 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-space tracking-tight">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
               Access Restricted
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -122,7 +122,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
 
           {/* Diagnostic info for signed-in users trying to access */}
           {currentUser && (
-            <div className="p-4 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 text-left text-[11px] space-y-1.5 font-mono">
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 text-left text-[11px] space-y-1.5">
               <div className="flex justify-between text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 pb-1 mb-1 font-bold text-slate-700 dark:text-slate-200">
                 <span>Account Check</span>
                 <span className="text-rose-600 dark:text-rose-400 font-bold">Unauthorized</span>
@@ -192,7 +192,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-sm tracking-tight text-white font-space">
+              <span className="font-extrabold text-sm tracking-tight text-white">
                 Opportunity Ghana <span className="text-emerald-400">CMS</span>
               </span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-800 text-emerald-200 uppercase">
@@ -275,7 +275,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span>Firebase UID:</span>
-              <span className="font-mono text-slate-700 dark:text-slate-300">{maskedUid}</span>
+              <span className="text-slate-700 dark:text-slate-300">{maskedUid}</span>
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span>Admin Claim:</span>

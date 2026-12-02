@@ -123,7 +123,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({ skill, onNavigate }) => {
           </div>
 
           {/* Skill Title */}
-          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[17px] font-semibold md:font-bold text-[#111111] dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors font-serif md:font-sans leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug md:min-h-[46px] line-clamp-2 text-left">
+          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[17px] font-semibold md:font-bold text-[#111111] dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors font-sans leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug md:min-h-[46px] line-clamp-2 text-left">
             {skill.name}
           </h3>
         </div>

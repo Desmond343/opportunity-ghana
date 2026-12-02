@@ -73,7 +73,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
   if (!skill) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center space-y-4">
-        <h2 className="text-2xl font-bold text-slate-900 dark:text-white font-space">
+        <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
           Skill Pathway Not Found
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -169,7 +169,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
             </div>
 
             {/* Skill Title */}
-            <h1 className="editorial-heading-1 text-[#111111] dark:text-white font-serif leading-tight">
+            <h1 className="editorial-heading-1 text-[#111111] dark:text-white font-sans leading-tight">
               {skill.name}
             </h1>
 
@@ -227,7 +227,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Detailed Overview */}
           {skill.detailedDescription && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-              <h2 className="editorial-heading-2 text-slate-900 dark:text-white font-serif flex items-center gap-2">
+              <h2 className="editorial-heading-2 text-slate-900 dark:text-white font-sans flex items-center gap-2">
                 <Compass className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Competency Overview</span>
               </h2>
@@ -238,7 +238,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* What This Skill Is Used For */}
           {skill.whatItIsUsedFor && skill.whatItIsUsedFor.length > 0 && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-              <h2 className="editorial-heading-2 text-slate-900 dark:text-white font-serif flex items-center gap-2">
+              <h2 className="editorial-heading-2 text-slate-900 dark:text-white font-sans flex items-center gap-2">
                 <Target className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>What This Skill Is Used For</span>
               </h2>
@@ -256,7 +256,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Ghana Market Relevance */}
           {skill.whyUsefulInGhana && (
             <section className="bg-gradient-to-br from-emerald-50/70 to-teal-50/40 dark:from-emerald-950/40 dark:to-teal-950/20 rounded-2xl p-6 sm:p-7 border border-emerald-200/80 dark:border-emerald-800/60 space-y-3 shadow-2xs">
-              <h2 className="editorial-heading-2 text-emerald-950 dark:text-emerald-200 font-serif flex items-center gap-2">
+              <h2 className="editorial-heading-2 text-emerald-950 dark:text-emerald-200 font-sans flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Ghana &amp; African Job Market Relevance</span>
               </h2>
@@ -267,7 +267,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Tools & Software */}
           {skill.toolsAndSoftware && skill.toolsAndSoftware.length > 0 && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white font-space flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Wrench className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Essential Tools, Software &amp; Frameworks</span>
               </h2>
@@ -287,7 +287,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Practical Hands-on Projects */}
           {skill.practicalProjects && skill.practicalProjects.length > 0 && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white font-space flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Portfolio-Building Practical Project Ideas</span>
               </h2>
@@ -312,7 +312,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Recognized Industry Certifications */}
           {skill.certifications && skill.certifications.length > 0 && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white font-space flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Award className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Recognized Industry Certifications</span>
               </h2>
@@ -335,7 +335,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Recommended Learning Resources */}
           {skill.learningResources && skill.learningResources.length > 0 && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white font-space flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
                 <span>Free &amp; Verified Learning Curricula</span>
               </h2>
@@ -369,7 +369,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Top Target Careers */}
           {skill.topCareers && skill.topCareers.length > 0 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-space uppercase tracking-wider flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <Briefcase className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
                 <span>Target Career Roles</span>
               </h3>
@@ -396,7 +396,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Industries Where Used */}
           {skill.industries && skill.industries.length > 0 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-space uppercase tracking-wider flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <Building className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
                 <span>Primary Industries</span>
               </h3>
@@ -416,7 +416,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Prerequisites */}
           {skill.prerequisites && skill.prerequisites.length > 0 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-space uppercase tracking-wider flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <GraduationCap className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
                 <span>Recommended Prerequisites</span>
               </h3>
@@ -434,7 +434,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {/* Complementary Related Skills */}
           {skill.relatedSkills && skill.relatedSkills.length > 0 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-space uppercase tracking-wider flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
                 <span>Related Competencies</span>
               </h3>
@@ -487,7 +487,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
                   Active Listings in Ghana
                 </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-space">
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                 Jobs &amp; Internships Requiring {skill.name}
               </h2>
             </div>
@@ -519,7 +519,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
                   Skill Building Curricula
                 </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-space">
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                 Verified Courses &amp; Certifications for {skill.name}
               </h2>
             </div>

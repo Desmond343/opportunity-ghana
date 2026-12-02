@@ -129,7 +129,7 @@ export const SavedPage: React.FC<SavedPageProps> = ({ onNavigate }) => {
               <Bookmark className="w-5 h-5 fill-amber-700 dark:fill-amber-400" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-amber-950 dark:text-amber-200 font-space">
+              <h4 className="text-sm font-bold text-amber-950 dark:text-amber-200">
                 You are viewing device-stored bookmarks
               </h4>
               <p className="text-xs text-amber-800/90 dark:text-amber-300/90 mt-0.5 leading-relaxed">
@@ -163,7 +163,7 @@ export const SavedPage: React.FC<SavedPageProps> = ({ onNavigate }) => {
             <Bookmark className="w-3.5 h-3.5 fill-emerald-700 dark:fill-emerald-400" />
             <span>Authoritative Bookmarks</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight font-space">
+          <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
             Saved Opportunities &amp; Bookmarks
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -251,7 +251,7 @@ export const SavedPage: React.FC<SavedPageProps> = ({ onNavigate }) => {
             <Bookmark className="w-8 h-8" />
           </div>
           <div className="max-w-md mx-auto space-y-1">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-space">No saved opportunities yet</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">No saved opportunities yet</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               When browsing scholarships, jobs, or programs, tap the bookmark icon on any card to save it here for fast tracking, deadline reminders, and offline access.
             </p>
@@ -308,7 +308,7 @@ export const SavedPage: React.FC<SavedPageProps> = ({ onNavigate }) => {
                   </button>
                 </div>
 
-                <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[15px] font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug font-space">
+                <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[15px] font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug">
                   {item.title}
                 </h3>
 

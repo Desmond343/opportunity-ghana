@@ -296,7 +296,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
             <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
               <Sparkles className="w-4 h-4" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-space">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
               AI Content Assistant
             </h1>
           </div>
@@ -329,7 +329,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
       {/* INPUT WORKSPACE (Section 1) */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-space flex items-center gap-2">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
             <LinkIcon className="w-4 h-4 text-emerald-700" />
             <span>1. Ingest Source Information</span>
           </h2>
@@ -348,7 +348,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
               placeholder="https://tullowghana.com/careers/stem-scholarship-2026"
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-purple-600 outline-hidden font-mono"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-purple-600 outline-hidden"
             />
           </div>
 
@@ -362,7 +362,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               placeholder="Paste full job description, scholarship circular, entry requirements, deadlines, or curriculum syllabus here..."
-              className="w-full p-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-purple-600 outline-hidden leading-relaxed font-mono"
+              className="w-full p-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-purple-600 outline-hidden leading-relaxed"
             />
           </div>
 
@@ -395,7 +395,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-rose-600" />
-                  <h3 className="text-sm font-bold text-rose-950 uppercase tracking-wider font-space">
+                  <h3 className="text-sm font-bold text-rose-950 uppercase tracking-wider">
                     Quality Control: Needs Attention ({result.qualityFlags.length} flags)
                   </h3>
                 </div>
@@ -444,7 +444,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Preserved Source Provenance
               </span>
-              <p className="font-mono text-emerald-400 truncate max-w-xl">
+              <p className="text-emerald-400 truncate max-w-xl">
                 {result.sourceUrl || 'Pasted document without external URL'}
               </p>
               <div className="flex items-center gap-3 text-[11px] text-slate-400">
@@ -471,7 +471,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
           <div className="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
               <div>
-                <h3 className="text-base font-bold text-slate-900 font-space">
+                <h3 className="text-base font-bold text-slate-900">
                   Extracted Information (Review & Edit All Fields)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -579,7 +579,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
                       type="url"
                       value={oppAppUrl}
                       onChange={(e) => setOppAppUrl(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 border rounded-xl text-xs font-mono outline-hidden ${
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-xs outline-hidden ${
                         isFieldAttention(oppAppUrl)
                           ? 'bg-amber-50 border-amber-400 text-amber-900'
                           : 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:border-emerald-600'
@@ -712,7 +712,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
                       type="url"
                       value={resEnrollUrl}
                       onChange={(e) => setResEnrollUrl(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 border rounded-xl text-xs font-mono outline-hidden ${
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-xs outline-hidden ${
                         isFieldAttention(resEnrollUrl)
                           ? 'bg-amber-50 border-amber-400 text-amber-900'
                           : 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:border-indigo-600'
@@ -749,7 +749,7 @@ export const AdminAIAssistant: React.FC<{ onNavigate: (path: string) => void }> 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-700" />
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-space">
+                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                   Human Editorial Verification Checklist
                 </h3>
               </div>

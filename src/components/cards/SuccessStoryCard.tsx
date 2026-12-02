@@ -49,7 +49,7 @@ export const SuccessStoryCard: React.FC<SuccessStoryCardProps> = ({ story, onNav
             </div>
 
             <div className="absolute bottom-3 left-4 right-4 text-white">
-              <p className="text-sm font-extrabold font-space tracking-tight text-white">
+              <p className="text-sm font-extrabold tracking-tight text-white">
                 {story.storytellerName}
               </p>
               {story.storytellerRole && (
@@ -62,12 +62,12 @@ export const SuccessStoryCard: React.FC<SuccessStoryCardProps> = ({ story, onNav
         ) : (
           <div className="p-5 pb-0 flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#006B3F] to-emerald-900 text-white font-extrabold text-sm flex items-center justify-center shadow-xs shrink-0 font-space border border-emerald-400/30">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#006B3F] to-emerald-900 text-white font-extrabold text-sm flex items-center justify-center shadow-xs shrink-0 border border-emerald-400/30">
                 {initials}
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white font-space">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {story.storytellerName}
                   </h4>
                   <CheckCircle2
@@ -103,13 +103,13 @@ export const SuccessStoryCard: React.FC<SuccessStoryCardProps> = ({ story, onNav
           </div>
 
           {/* Story Title */}
-          <h3 className="text-base sm:text-lg font-semibold text-[#111111] dark:text-white group-hover:text-[#0056B3] dark:group-hover:text-sky-300 transition-colors leading-snug line-clamp-2 font-serif text-left">
+          <h3 className="text-base sm:text-lg font-semibold text-[#111111] dark:text-white group-hover:text-[#0056B3] dark:group-hover:text-sky-300 transition-colors leading-snug line-clamp-2 font-sans text-left">
             {story.title}
           </h3>
 
           {/* Excerpt / Quote */}
           <div className="relative pl-3 border-l-2 border-[#0056B3]/40 dark:border-sky-500/50">
-            <p className="text-[15px] sm:text-[16px] text-[#333333] dark:text-slate-200 leading-relaxed line-clamp-3 font-serif not-italic text-left">
+            <p className="text-[15px] sm:text-[16px] text-[#333333] dark:text-slate-200 leading-relaxed line-clamp-3 font-sans not-italic text-left">
               &ldquo;{story.quote || story.content}&rdquo;
             </p>
           </div>
@@ -117,7 +117,7 @@ export const SuccessStoryCard: React.FC<SuccessStoryCardProps> = ({ story, onNav
           {/* Published Date */}
           {story.publishedAt && (
             <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-              <span className="inline-flex items-center gap-1 font-mono">
+              <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-500" />
                 <span>
                   {new Date(story.publishedAt).toLocaleDateString(undefined, {

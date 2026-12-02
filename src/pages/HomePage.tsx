@@ -414,7 +414,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-[#006B3F] dark:bg-emerald-400" />
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight font-space">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
                 Featured Opportunities
               </h2>
             </div>
@@ -451,7 +451,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         ) : (
           <div className="bg-slate-50 dark:bg-[#141B29] border border-slate-200 dark:border-slate-800 rounded-3xl p-10 text-center space-y-3">
             <Compass className="w-10 h-10 text-[#006B3F] dark:text-emerald-400 mx-auto" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               No Opportunities Available Yet
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
@@ -476,7 +476,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div>
               <div className="flex items-center gap-2">
                 <div className="w-2.5 h-2.5 rounded-full bg-[#CE1126] dark:bg-rose-500 animate-ping" />
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight font-space">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
                   Closing Soon
                 </h2>
               </div>
@@ -514,7 +514,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div>
               <div className="flex items-center gap-2">
                 <Award className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white font-space tracking-tight">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
                   Success Stories
                 </h2>
               </div>
@@ -552,7 +552,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors truncate font-space">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors truncate">
                         {story.storytellerName}
                       </h3>
                       {story.storytellerRole && (
@@ -580,7 +580,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-space line-clamp-2 leading-snug">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
                       {story.title}
                     </h4>
                     {story.quote && (
@@ -620,7 +620,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div>
               <div className="flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white font-space tracking-tight">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
                   Featured Learning Resources
                 </h2>
               </div>
@@ -658,7 +658,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div>
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-[#006B3F] dark:text-emerald-400" />
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white font-space tracking-tight">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
                   High-Demand Skills &amp; Career Tracks
                 </h2>
               </div>
@@ -694,10 +694,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <div className="bg-gradient-to-br from-[#003822] via-[#006B3F] to-slate-950 rounded-3xl p-8 sm:p-12 text-white text-center space-y-6 shadow-xl relative overflow-hidden">
           <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#FCD116_1px,transparent_1px)] [background-size:20px_20px]" />
           <div className="relative z-10 max-w-2xl mx-auto space-y-4">
-            <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#FCD116] font-space">
+            <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#FCD116]">
               Take the Next Step
             </span>
-            <h2 className="text-3xl sm:text-4xl font-black font-space tracking-tight text-white">
+            <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
               Your next opportunity could be here.
             </h2>
             <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed max-w-xl mx-auto">

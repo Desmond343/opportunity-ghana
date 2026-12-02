@@ -80,14 +80,14 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="w-2.5 h-2.5 rounded-full bg-[#006B3F] dark:bg-emerald-400" />
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[#006B3F] dark:text-emerald-400 font-space">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#006B3F] dark:text-emerald-400">
               Verified Training & Credentials
             </span>
           </div>
-          <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-serif">
+          <h1 className="editorial-heading-1 text-[#111111] dark:text-slate-100 font-sans">
             Courses, Certifications & Professional Training
           </h1>
-          <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 font-serif max-w-3xl leading-relaxed">
+          <p className="editorial-supporting text-slate-600 dark:text-slate-300 mt-1.5 font-sans max-w-3xl leading-relaxed">
             Discover verified paid and free online courses, cloud certifications, and executive masterclasses. All paid courses feature transparent costs, official syllabi, and verified accessibility for learners in Ghana.
           </p>
         </div>
@@ -119,7 +119,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
         >
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-200" />
           <span>Verified Paid Courses & Certifications</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-mono ${
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${
             costFilter === 'paid' ? 'bg-emerald-800 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
           }`}>
             {paidCount > 0 ? paidCount : '12+'}
@@ -138,7 +138,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
           }`}
         >
           <span>100% Free Tuition</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-mono ${
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${
             costFilter === 'free' ? 'bg-emerald-900 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
           }`}>
             Free
@@ -155,7 +155,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold font-space text-white">
+                <h3 className="text-sm font-bold text-white">
                   Opportunity Ghana Paid Course Standards
                 </h3>
                 <p className="text-xs text-slate-300">
@@ -163,7 +163,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
                 </p>
               </div>
             </div>
-            <span className="text-[11px] font-bold text-[#FCD116] bg-white/10 px-3 py-1 rounded-lg border border-white/10 shrink-0 self-start sm:self-auto font-mono">
+            <span className="text-[11px] font-bold text-[#FCD116] bg-white/10 px-3 py-1 rounded-lg border border-white/10 shrink-0 self-start sm:self-auto">
               Zero Hidden Fees Guaranteed
             </span>
           </div>
@@ -198,7 +198,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
                 <BookOpen className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold font-space text-white">
+                <h3 className="text-sm font-bold text-white">
                   Opportunity Ghana Verified Free Courses Standard
                 </h3>
                 <p className="text-xs text-slate-300">
@@ -206,7 +206,7 @@ export const ResourcesPage: React.FC<ResourcesPageProps> = ({
                 </p>
               </div>
             </div>
-            <span className="text-[11px] font-bold text-[#FCD116] bg-white/10 px-3 py-1 rounded-lg border border-white/10 shrink-0 self-start sm:self-auto font-mono">
+            <span className="text-[11px] font-bold text-[#FCD116] bg-white/10 px-3 py-1 rounded-lg border border-white/10 shrink-0 self-start sm:self-auto">
               100% Free Tuition Verified
             </span>
           </div>

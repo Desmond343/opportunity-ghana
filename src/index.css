@@ -3,9 +3,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-space: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: Calibri, "Segoe UI", Arial, sans-serif;
+  --font-sans: Calibri, "Segoe UI", Arial, sans-serif;
+  --font-space: Calibri, "Segoe UI", Arial, sans-serif;
+  --font-mono: Calibri, "Segoe UI", Arial, sans-serif;
   --color-ghana-green: #006B3F;
   --color-ghana-green-hover: #005632;
   --color-ghana-green-light: #E6F0EB;
@@ -54,9 +55,17 @@
     --text-heading: #F8FAFC;
   }
 
+  html,
+  body,
+  button,
+  input,
+  textarea,
+  select {
+    font-family: Calibri, "Segoe UI", Arial, sans-serif;
+  }
+
   html {
     color-scheme: light;
-    font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
@@ -70,7 +79,6 @@
   body {
     background-color: var(--background-secondary);
     color: var(--text-primary);
-    font-family: var(--font-sans);
     line-height: 1.55;
     overflow-x: clip;
     transition: background-color 0.2s ease, color 0.2s ease;

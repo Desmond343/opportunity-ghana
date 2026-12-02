@@ -71,7 +71,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
           <UserIcon className="w-8 h-8" />
         </div>
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100 font-space">Your Profile</h2>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Your Profile</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Sign in to track applications, save scholarships, manage bookmarks, and customize your opportunity alerts.
           </p>
@@ -100,12 +100,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
       <div className="bg-white dark:bg-[#141B29] rounded-3xl p-6 sm:p-8 border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-6 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-700 text-white flex items-center justify-center text-xl font-bold font-space shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-700 text-white flex items-center justify-center text-xl font-bold shadow-xs">
               {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-space">{currentUser.name}</h1>
+                <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{currentUser.name}</h1>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
                   {currentUser.role}
                 </span>
@@ -155,7 +155,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
             <Bookmark className="w-6 h-6 fill-emerald-700 dark:fill-emerald-400" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-space">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Saved Opportunities &amp; Bookmarks
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

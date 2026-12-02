@@ -35,7 +35,7 @@ export const AdminUsers: React.FC<{ onNavigate: (path: string) => void }> = () =
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 font-space">
+        <h1 className="text-xl font-bold text-slate-900">
           User Role & Access Governance (RBAC)
         </h1>
         <p className="text-xs text-slate-500">

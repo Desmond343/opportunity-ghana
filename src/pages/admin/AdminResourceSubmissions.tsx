@@ -141,11 +141,11 @@ export const AdminResourceSubmissions: React.FC<AdminResourceSubmissionsProps> =
               <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#006B3F] border border-emerald-100 flex items-center justify-center font-bold">
                 <Inbox className="w-5 h-5" />
               </div>
-              <h1 className="text-2xl font-black text-slate-900 font-space tracking-tight">
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">
                 Resource Submissions Queue
               </h1>
               {pendingCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold font-mono">
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
                   {pendingCount} Pending
                 </span>
               )}
@@ -263,12 +263,12 @@ export const AdminResourceSubmissions: React.FC<AdminResourceSubmissionsProps> =
                         <div className="font-medium text-slate-800">
                           {sub.submittedByName || 'Anonymous User'}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono truncate max-w-[140px]">
+                        <div className="text-[11px] text-slate-400 truncate max-w-[140px]">
                           {sub.submittedByEmail || sub.submittedBy || 'N/A'}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-slate-500 text-[11px] whitespace-nowrap">
                         {new Date(sub.createdAt).toLocaleDateString('en-GB')}
                       </td>
 
@@ -328,10 +328,10 @@ export const AdminResourceSubmissions: React.FC<AdminResourceSubmissionsProps> =
             {/* Header */}
             <div className="bg-slate-900 text-white p-5 sm:p-6 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116] font-space block">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116] block">
                   Submission Verification
                 </span>
-                <h3 className="text-base sm:text-lg font-bold font-space truncate max-w-md">
+                <h3 className="text-base sm:text-lg font-bold truncate max-w-md">
                   {selectedSub.title}
                 </h3>
               </div>
@@ -394,7 +394,7 @@ export const AdminResourceSubmissions: React.FC<AdminResourceSubmissionsProps> =
               {/* Official URL */}
               {selectedSub.enrollmentUrl && (
                 <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
-                  <div className="truncate pr-3 font-mono text-emerald-900">
+                  <div className="truncate pr-3 text-emerald-900">
                     <span className="font-bold mr-1">Link:</span> {selectedSub.enrollmentUrl}
                   </div>
                   <a
@@ -418,8 +418,8 @@ export const AdminResourceSubmissions: React.FC<AdminResourceSubmissionsProps> =
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600">
                   <div>Name: <strong className="text-slate-800">{selectedSub.submittedByName || 'N/A'}</strong></div>
                   <div>Email: <strong className="text-slate-800">{selectedSub.submittedByEmail || 'N/A'}</strong></div>
-                  <div>UID: <span className="font-mono text-slate-500">{selectedSub.submittedBy || 'N/A'}</span></div>
-                  <div>Submitted: <span className="font-mono text-slate-500">{new Date(selectedSub.createdAt).toLocaleString('en-GB')}</span></div>
+                  <div>UID: <span className="text-slate-500">{selectedSub.submittedBy || 'N/A'}</span></div>
+                  <div>Submitted: <span className="text-slate-500">{new Date(selectedSub.createdAt).toLocaleString('en-GB')}</span></div>
                 </div>
               </div>
 

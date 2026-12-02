@@ -300,7 +300,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
             <Sparkles className="w-3.5 h-3.5" />
             <span>Universal Opportunity Discovery & Verification Engine</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white font-space tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
             Universal Opportunity Research & Publishing
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
@@ -368,7 +368,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
       {/* Research Controls Card */}
       <div className="bg-white dark:bg-[#131926] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80 pb-4">
-          <h2 className="text-base font-bold text-[#111111] dark:text-white font-space flex items-center gap-2">
+          <h2 className="text-base font-bold text-[#111111] dark:text-white flex items-center gap-2">
             <Search className="w-4 h-4 text-[#006B3F]" />
             <span>Launch Real-Time Opportunity Discovery Run</span>
           </h2>
@@ -500,7 +500,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-400 font-medium">
               <span className="w-2 h-2 rounded-full bg-[#006B3F]" />
-              <span>Run ID: <strong className="font-mono text-slate-800 dark:text-slate-200">{currentRun.id}</strong></span>
+              <span>Run ID: <strong className="text-slate-800 dark:text-slate-200">{currentRun.id}</strong></span>
               <span className="text-slate-300">•</span>
               <span>Category: <strong>{currentRun.category || 'All'}</strong></span>
               <span className="text-slate-300">•</span>
@@ -524,7 +524,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
         <div className="bg-white dark:bg-[#131926] rounded-2xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs space-y-4">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-[#111111] dark:text-white font-space">
+              <h2 className="text-lg font-bold text-[#111111] dark:text-white">
                 Admin Verification Queue ({filteredCandidates.length})
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -649,7 +649,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
                       )}
                     </div>
 
-                    <h3 className="text-lg font-bold text-[#111111] dark:text-white font-space tracking-tight">
+                    <h3 className="text-lg font-bold text-[#111111] dark:text-white tracking-tight">
                       {candidate.title}
                     </h3>
                     <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
@@ -742,7 +742,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
                   {/* 6. Last Checked */}
                   <div className="space-y-0.5">
                     <span className="text-slate-400 dark:text-slate-500 block font-medium">Last Checked</span>
-                    <span className="text-slate-700 dark:text-slate-300 font-mono font-bold">
+                    <span className="text-slate-700 dark:text-slate-300 font-bold">
                       {candidate.sourceLastChecked || '2026-10-02'}
                     </span>
                   </div>
@@ -854,7 +854,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
                 </div>
 
                 {!isEditingCandidate ? (
-                  <h3 className="text-xl font-bold text-[#111111] dark:text-white font-space mt-2">
+                  <h3 className="text-xl font-bold text-[#111111] dark:text-white mt-2">
                     {selectedCandidate.title}
                   </h3>
                 ) : (
@@ -905,14 +905,14 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
             {/* Modal Body Content */}
             <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed border-t border-b border-slate-100 dark:border-slate-800 py-4">
               <div>
-                <strong className="text-slate-900 dark:text-white block font-space mb-1">
+                <strong className="text-slate-900 dark:text-white block mb-1">
                   About the Opportunity:
                 </strong>
                 <p>{selectedCandidate.description}</p>
               </div>
 
               <div>
-                <strong className="text-slate-900 dark:text-white block font-space mb-1">
+                <strong className="text-slate-900 dark:text-white block mb-1">
                   Eligibility Criteria & Ghanaian Verification:
                 </strong>
                 <div className="p-3 rounded-xl bg-[#E6F0EB]/60 dark:bg-emerald-950/30 border border-[#006B3F]/20 text-slate-800 dark:text-slate-200">
@@ -921,7 +921,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
               </div>
 
               <div>
-                <strong className="text-slate-900 dark:text-white block font-space mb-1">
+                <strong className="text-slate-900 dark:text-white block mb-1">
                   What It Covers / Funding Breakdown:
                 </strong>
                 <p className="text-slate-800 dark:text-slate-200 font-semibold mb-1">
@@ -937,7 +937,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
               </div>
 
               <div>
-                <strong className="text-slate-900 dark:text-white block font-space mb-1">
+                <strong className="text-slate-900 dark:text-white block mb-1">
                   Application Requirements & Instructions:
                 </strong>
                 <p>{selectedCandidate.applicationInstructions}</p>
@@ -950,7 +950,7 @@ export const AdminScholarshipResearch: React.FC<{ onNavigate: (path: string) => 
                 )}
               </div>
 
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl space-y-1.5 font-mono text-[11px]">
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl space-y-1.5 text-[11px]">
                 <p>
                   <span className="text-slate-400">Official Application Portal:</span>{' '}
                   <a

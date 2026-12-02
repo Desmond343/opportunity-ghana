@@ -205,7 +205,7 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
         subtitle={opportunity.organizationName || 'Opportunity Ghana'}
         heightClass="h-[104px] min-[431px]:h-[88px] md:h-40"
         badgeTopLeft={
-          <span className="text-[9px] min-[431px]:text-[8.5px] md:text-[10px] font-bold uppercase tracking-wider px-1.5 md:px-2.5 py-[2px] md:py-0.5 rounded md:rounded-md bg-slate-950/80 md:backdrop-blur-md text-[#FCD116] border border-white/20 shadow-xs font-space truncate max-w-[96px] min-[431px]:max-w-[76px] md:max-w-[180px]">
+          <span className="text-[9px] min-[431px]:text-[8.5px] md:text-[10px] font-bold uppercase tracking-wider px-1.5 md:px-2.5 py-[2px] md:py-0.5 rounded md:rounded-md bg-slate-950/80 md:backdrop-blur-md text-[#FCD116] border border-white/20 shadow-xs truncate max-w-[96px] min-[431px]:max-w-[76px] md:max-w-[180px]">
             {opportunity.category}
           </span>
         }
@@ -250,7 +250,7 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
           </div>
 
           {/* Title */}
-          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[17px] font-semibold md:font-bold text-[#111111] dark:text-slate-50 group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug md:min-h-[46px] font-serif md:font-sans text-left">
+          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[17px] font-semibold md:font-bold text-[#111111] dark:text-slate-50 group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug md:min-h-[46px] font-sans text-left">
             {opportunity.title}
           </h3>
         </div>

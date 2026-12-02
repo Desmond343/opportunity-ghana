@@ -195,7 +195,7 @@ export const AdminOpportunities: React.FC<{ onNavigate: (path: string) => void }
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-space">
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Opportunity Management
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -474,7 +474,7 @@ export const AdminOpportunities: React.FC<{ onNavigate: (path: string) => void }
                         <div className="space-y-0.5">
                           <DeadlineBadge deadline={opp.deadline} compact />
                           {opp.deadline ? (
-                            <div className="text-[10px] text-slate-500 font-mono">
+                            <div className="text-[10px] text-slate-500">
                               {opp.deadline}
                             </div>
                           ) : (
@@ -484,14 +484,14 @@ export const AdminOpportunities: React.FC<{ onNavigate: (path: string) => void }
                       </td>
 
                       {/* Last Verified */}
-                      <td className="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap font-mono">
+                      <td className="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">
                         {opp.lastVerifiedAt
                           ? new Date(opp.lastVerifiedAt).toLocaleDateString('en-GB')
                           : 'Not checked'}
                       </td>
 
                       {/* Created */}
-                      <td className="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap font-mono">
+                      <td className="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap">
                         {opp.createdAt
                           ? new Date(opp.createdAt).toLocaleDateString('en-GB')
                           : '—'}

@@ -233,7 +233,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
               <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-400" />
               <span>Uploading photo...</span>
             </span>
-            <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300">{uploadProgress}%</span>
+            <span className="font-bold text-emerald-800 dark:text-emerald-300">{uploadProgress}%</span>
           </div>
           <div className="w-full bg-emerald-200/80 dark:bg-emerald-900/60 rounded-full h-2 overflow-hidden">
             <div

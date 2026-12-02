@@ -221,10 +221,10 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 md:pt-0 space-y-4 sm:space-y-6">
       <div className="text-center max-w-2xl mx-auto space-y-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#006B3F] dark:text-emerald-400 font-space">
+        <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#006B3F] dark:text-emerald-400">
           Tailored Journeys
         </span>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white font-space tracking-tight">
+        <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
           Opportunities for Your Next Step
         </h2>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
@@ -290,7 +290,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
 
               {/* Top Badge */}
               <div className="relative z-10 p-4 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-[#FCD116] text-[#0A0F0D] font-space">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-[#FCD116] text-[#0A0F0D]">
                   Students &amp; Graduates
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-white">
@@ -301,7 +301,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
 
               {/* Layer 3: Flat Glass Content Panel */}
               <div className="relative z-10 m-3.5 mt-auto p-4 rounded-xl bg-slate-950/80 backdrop-blur-md border border-white/10 space-y-2 text-white shadow-sm">
-                <h3 className="text-base sm:text-lg font-bold font-space text-white group-hover:text-[#FCD116] transition-colors leading-snug">
+                <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-[#FCD116] transition-colors leading-snug">
                   Scholarships &amp; University Fellowships
                 </h3>
                 <p className="text-xs text-slate-200/90 leading-relaxed font-normal">
@@ -339,7 +339,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
 
               {/* Top Badge */}
               <div className="relative z-10 p-4 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-space">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950">
                   Early Career &amp; NSS
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-white">
@@ -350,7 +350,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
 
               {/* Layer 3: Flat Glass Content Panel */}
               <div className="relative z-10 m-3.5 mt-auto p-4 rounded-xl bg-slate-950/80 backdrop-blur-md border border-white/10 space-y-2 text-white shadow-sm">
-                <h3 className="text-base sm:text-lg font-bold font-space text-white group-hover:text-emerald-300 transition-colors leading-snug">
+                <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-emerald-300 transition-colors leading-snug">
                   Jobs, Internships &amp; Graduate Schemes
                 </h3>
                 <p className="text-xs text-slate-200/90 leading-relaxed font-normal">
@@ -373,14 +373,14 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
             >
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#FCD116] text-[#111111] font-mono">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#FCD116] text-[#111111]">
                     Verified Pricing
                   </span>
                   <span className="text-[10px] font-semibold text-emerald-200">
                     Global Credentials
                   </span>
                 </div>
-                <h3 className="text-xl font-bold font-space text-white group-hover:text-[#FCD116] transition-colors">
+                <h3 className="text-xl font-bold text-white group-hover:text-[#FCD116] transition-colors">
                   Paid Certifications &amp; Professional Training
                 </h3>
                 <p className="text-xs text-emerald-100/90 leading-relaxed">

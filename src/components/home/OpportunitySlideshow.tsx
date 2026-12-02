@@ -187,7 +187,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
           <Compass className="w-6 h-6" />
         </div>
         <div className="space-y-1 max-w-lg mx-auto">
-          <h3 className="text-xl sm:text-2xl font-bold font-space text-white">
+          <h3 className="text-xl sm:text-2xl font-bold text-white">
             Curating Verified Opportunities
           </h3>
           <p className="text-xs sm:text-sm text-emerald-100/80 leading-relaxed">
@@ -279,7 +279,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
           <div className="space-y-2 sm:space-y-3.5">
             {/* Header Kicker, Category Pill & Verification Status */}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-              <span className="font-bold uppercase tracking-wider text-[10px] sm:text-[11px] px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-lg bg-[#FCD116] text-[#0A0F0D] font-space">
+              <span className="font-bold uppercase tracking-wider text-[10px] sm:text-[11px] px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-lg bg-[#FCD116] text-[#0A0F0D]">
                 {activeOpp.category}
               </span>
 
@@ -295,7 +295,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
             {/* High-Contrast Scholarship / Opportunity Title (Flat typography, zero text extrusion/shadow) */}
             <h2
               onClick={() => onNavigate(`/opportunities/${activeOpp.slug}`)}
-              className="text-lg sm:text-2xl lg:text-3xl font-black text-white tracking-tight leading-[1.2] sm:leading-[1.18] font-space cursor-pointer hover:text-[#FCD116] transition-colors line-clamp-2"
+              className="text-lg sm:text-2xl lg:text-3xl font-black text-white tracking-tight leading-[1.2] sm:leading-[1.18] cursor-pointer hover:text-[#FCD116] transition-colors line-clamp-2"
             >
               {activeOpp.title}
             </h2>
@@ -393,7 +393,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
             </button>
 
             {/* Slide counter on mobile */}
-            <span className="text-[11px] font-mono font-medium text-white/80 ml-auto lg:hidden bg-black/40 px-2 py-0.5 rounded-md border border-white/10">
+            <span className="text-[11px] font-medium text-white/80 ml-auto lg:hidden bg-black/40 px-2 py-0.5 rounded-md border border-white/10">
               {currentIndex + 1} / {totalSlides}
             </span>
           </div>
@@ -420,7 +420,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
                   <Award className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116] font-space truncate">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#FCD116] truncate">
                     Verified Benefits &amp; Coverage
                   </p>
                   <p className="text-xs font-semibold text-white truncate">
@@ -477,7 +477,7 @@ export const OpportunitySlideshow: React.FC<OpportunitySlideshowProps> = ({
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="hidden sm:inline font-mono font-medium text-xs text-white/90 px-1 tabular-nums">
+            <span className="hidden sm:inline font-medium text-xs text-white/90 px-1 tabular-nums">
               {String(currentIndex + 1).padStart(2, '0')} / {String(totalSlides).padStart(2, '0')}
             </span>
             <button

@@ -206,7 +206,7 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 font-space flex items-center gap-2">
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-emerald-700" />
             <span>Skills &amp; Career Competencies Registry</span>
           </h1>
@@ -332,7 +332,7 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
                 </div>
 
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 font-space">{skill.name}</h3>
+                  <h3 className="text-sm font-bold text-slate-900">{skill.name}</h3>
                   <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">
                     {skill.demandLevel || 'High'} Demand
                   </span>
@@ -446,7 +446,7 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Badge variant="emerald">{viewingSkill.category}</Badge>
-                <h3 className="text-xl font-bold text-slate-900 font-space mt-1">
+                <h3 className="text-xl font-bold text-slate-900 mt-1">
                   {viewingSkill.name}
                 </h3>
               </div>
@@ -555,7 +555,7 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-2xl space-y-4 text-xs max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold text-slate-900 font-space">
+              <h3 className="text-base font-bold text-slate-900">
                 {editingSkill ? `Edit Skill: ${editingSkill.name}` : 'Create New Skill Record'}
               </h3>
               <button

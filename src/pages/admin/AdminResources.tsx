@@ -178,7 +178,7 @@ export const AdminResources: React.FC<{ onNavigate: (path: string) => void }> = 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-space">
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Learning Resource Management
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -431,7 +431,7 @@ export const AdminResources: React.FC<{ onNavigate: (path: string) => void }> = 
                         </span>
                       </td>
 
-                      <td className="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap font-mono">
+                      <td className="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">
                         {res.lastVerifiedAt
                           ? new Date(res.lastVerifiedAt).toLocaleDateString('en-GB')
                           : '—'}

@@ -95,10 +95,10 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
           <Award className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
           <span>Authenticated Alumnus Journeys</span>
         </div>
-        <h1 className="editorial-heading-1 text-[#111111] dark:text-white font-serif">
+        <h1 className="editorial-heading-1 text-[#111111] dark:text-white font-sans">
           Real People. Real Opportunities. Real Journeys.
         </h1>
-        <p className="editorial-supporting text-slate-600 dark:text-slate-300 leading-relaxed font-serif">
+        <p className="editorial-supporting text-slate-600 dark:text-slate-300 leading-relaxed font-sans">
           Discover how Ghanaian students, graduates, and professionals turned verified scholarships, internships, and courses into life-changing milestones.
         </p>
 
@@ -177,7 +177,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors truncate font-space">
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors truncate">
                       {story.storytellerName}
                     </h3>
                     {story.storytellerRole && (
@@ -207,7 +207,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
 
                 {/* Story Title & Quote */}
                 <div className="space-y-2">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-space line-clamp-2 leading-snug">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
                     {story.title}
                   </h4>
                   {story.quote && (
@@ -263,7 +263,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
                   )}
                 </div>
                 <div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white font-space">
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
                     {selectedStory.storytellerName}
                   </h2>
                   {selectedStory.storytellerRole && (
@@ -315,7 +315,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
             {selectedStory.quote && (
               <div className="bg-slate-50 dark:bg-[#0B0F17] rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 relative">
                 <Quote className="w-6 h-6 text-[#006B3F] dark:text-emerald-400 opacity-30 mb-1" />
-                <p className="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 italic leading-relaxed font-space">
+                <p className="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 italic leading-relaxed">
                   "{selectedStory.quote}"
                 </p>
               </div>
@@ -323,7 +323,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
 
             {/* Main Narrative Body */}
             <div className="space-y-4">
-              <h3 className="editorial-heading-2 text-slate-900 dark:text-white font-serif">
+              <h3 className="editorial-heading-2 text-slate-900 dark:text-white font-sans">
                 {selectedStory.title}
               </h3>
               <EditorialParagraphs text={selectedStory.content} />
@@ -332,7 +332,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
             {/* Key Takeaways & Practical Advice */}
             {selectedStory.keyTakeaways && selectedStory.keyTakeaways.length > 0 && (
               <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
-                <h4 className="text-xs font-extrabold text-amber-900 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1.5 font-space">
+                <h4 className="text-xs font-extrabold text-amber-900 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   Key Takeaways For Ghanaian Applicants
                 </h4>
