@@ -223,3 +223,225 @@
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* =========================================================================
+   SEASONAL CHRISTMAS ANIMATIONS (GPU-Composited & Reduced-Motion Safe)
+   ========================================================================= */
+@keyframes og-snowfall-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 110vh, 0);
+  }
+}
+
+@keyframes og-snowfall-sway {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-sway, 14px), 0, 0);
+  }
+}
+
+@keyframes og-light-glow {
+  0%, 100% {
+    opacity: 0.72;
+    filter: drop-shadow(0 0 2px var(--bulb-glow, rgba(252, 209, 22, 0.45)));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px var(--bulb-glow, rgba(252, 209, 22, 0.75)));
+  }
+}
+
+@keyframes og-festive-twinkle {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes og-tree-star-glow {
+  0%, 100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 3px rgba(252, 209, 22, 0.55));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(252, 209, 22, 0.85));
+  }
+}
+
+.og-snowflake-fall {
+  position: absolute;
+  top: 0;
+  will-change: transform;
+  animation-name: og-snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.og-snowflake-sway {
+  display: block;
+  will-change: transform;
+  animation-name: og-snowfall-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.og-snowflake-dot {
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 50%, rgba(226, 232, 240, 0.85) 100%);
+  box-shadow: 0 0 3px rgba(100, 116, 139, 0.34), 0 0 1px rgba(71, 85, 105, 0.26);
+}
+
+.dark .og-snowflake-dot {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0 6px rgba(226, 232, 240, 0.55);
+}
+
+.og-snowflake-crystal {
+  color: rgba(255, 255, 255, 0.95);
+  filter: drop-shadow(0 0 1.5px rgba(100, 116, 139, 0.42));
+}
+
+.dark .og-snowflake-crystal {
+  color: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 0 3px rgba(226, 232, 240, 0.55));
+}
+
+.og-light-bulb {
+  animation-name: og-light-glow;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.og-festive-twinkle {
+  transform-origin: center;
+  animation: og-festive-twinkle 4s ease-in-out infinite;
+}
+
+.og-tree-star {
+  animation: og-tree-star-glow 3.8s ease-in-out infinite;
+}
+
+@keyframes og-santa-fly-rtl {
+  0% {
+    transform: translate3d(102vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(calc(-100% - 48px), 0, 0);
+  }
+}
+
+@keyframes og-santa-bob {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, -2.5px, 0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translate3d(0, 1px, 0) rotate(0.4deg);
+  }
+  75% {
+    transform: translate3d(0, -2px, 0) rotate(-0.5deg);
+  }
+}
+
+@keyframes og-reindeer-gallop-a {
+  0%, 100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes og-reindeer-gallop-b {
+  0%, 100% {
+    transform: rotate(11deg);
+  }
+  50% {
+    transform: rotate(-11deg);
+  }
+}
+
+@keyframes og-reindeer-head-nod {
+  0%, 100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes og-stardust-sparkle {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+.og-santa-flight-track {
+  will-change: transform;
+  animation-name: og-santa-fly-rtl;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.og-santa-bob {
+  will-change: transform;
+  animation: og-santa-bob 2.2s ease-in-out infinite;
+}
+
+.og-reindeer-legs-a {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: og-reindeer-gallop-a 0.65s ease-in-out infinite;
+}
+
+.og-reindeer-legs-b {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: og-reindeer-gallop-b 0.65s ease-in-out infinite;
+}
+
+.og-reindeer-head {
+  transform-box: fill-box;
+  transform-origin: bottom right;
+  animation: og-reindeer-head-nod 1.1s ease-in-out infinite;
+}
+
+.og-stardust-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: og-stardust-sparkle 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-snowflake-fall,
+  .og-snowflake-sway,
+  .og-light-bulb,
+  .og-festive-twinkle,
+  .og-tree-star,
+  .og-santa-flight-track,
+  .og-santa-bob,
+  .og-reindeer-legs-a,
+  .og-reindeer-legs-b,
+  .og-reindeer-head,
+  .og-stardust-sparkle {
+    animation: none !important;
+  }
+}
+

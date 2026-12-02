@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { Database, ShieldCheck, CheckCircle2, Globe, RefreshCw, KeyRound, UserCheck, ShieldAlert } from 'lucide-react';
 import { isFirebaseConfigured, firebaseConfig, testFirestoreConnection } from '../../services/firebase';
 import { useAuth } from '../../services/authContext';
+import {
+  CHRISTMAS_SEASON_CONFIG,
+  ChristmasSeasonMode,
+  getChristmasLocalOverride,
+  setChristmasLocalOverride,
+  useChristmasSeason
+} from '../../config/christmasConfig';
 
 export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = () => {
   const { currentUser, firebaseUser, claims, isAdmin, refreshClaims } = useAuth();
@@ -9,6 +16,15 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
   const [testing, setTesting] = useState(false);
   const [refreshingToken, setRefreshingToken] = useState(false);
   const [tokenNotice, setTokenNotice] = useState<string | null>(null);
+  const { isActive: christmasActive } = useChristmasSeason();
+  const [seasonalMode, setSeasonalMode] = useState<ChristmasSeasonMode>(
+    () => getChristmasLocalOverride() ?? CHRISTMAS_SEASON_CONFIG.mode
+  );
+
+  const handleSeasonalModeChange = (nextMode: ChristmasSeasonMode) => {
+    setSeasonalMode(nextMode);
+    setChristmasLocalOverride(nextMode);
+  };
 
   const handleTestConnection = async () => {
     setTesting(true);
@@ -218,6 +234,52 @@ export const AdminSettings: React.FC<{ onNavigate: (path: string) => void }> = (
               <span>Server-side verification of Firebase ID tokens on all administrative API endpoints</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Seasonal Experience Control */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Seasonal Theme Control (Christmas Experience)
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Auto-active window: Dec {CHRISTMAS_SEASON_CONFIG.seasonStart.day} – Jan {CHRISTMAS_SEASON_CONFIG.seasonEnd.day}. Global default can also be changed in <code className="font-mono text-slate-700">src/config/christmasConfig.ts</code>.
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold self-start sm:self-auto ${
+              christmasActive
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}
+          >
+            {christmasActive ? 'Active' : 'Inactive'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: 'auto', label: 'Automatic (Dec 1 – Jan 6)' },
+              { id: 'enabled', label: 'Force Enable (Preview)' },
+              { id: 'disabled', label: 'Disable on This Browser' }
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleSeasonalModeChange(opt.id)}
+              className={`px-3.5 py-2 rounded-xl font-semibold text-xs border transition-colors cursor-pointer ${
+                seasonalMode === opt.id
+                  ? 'bg-[#006B3F] text-white border-[#006B3F]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
     </div>

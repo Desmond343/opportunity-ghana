@@ -42,6 +42,8 @@ import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { SavedNotificationBanner } from './components/common/SavedNotificationBanner';
 import { OpportunityFilters } from './services/opportunitiesService';
+import { ChristmasSnowfall } from './components/seasonal/ChristmasSnowfall';
+import { ChristmasSantaFlight } from './components/seasonal/ChristmasSantaFlight';
 
 export function AppContent() {
   const { isEditorOrAdmin } = useAuth();
@@ -285,6 +287,8 @@ export function AppContent() {
   return (
     <div className="min-h-screen flex flex-col stage-ambient-surface text-slate-900 dark:text-slate-100 selection:bg-emerald-600 selection:text-white font-sans">
       <OfflineIndicator />
+      {!isAdminRoute && <ChristmasSnowfall />}
+      {!isAdminRoute && <ChristmasSantaFlight />}
 
       {!isAdminRoute && (
         <Navbar

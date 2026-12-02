@@ -12,6 +12,7 @@ import {
   Bell
 } from 'lucide-react';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ChristmasLogoAccent } from '../seasonal/ChristmasLogoAccent';
 
 interface NavbarProps {
   currentPath: string;
@@ -71,11 +72,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
             onClick={() => handleNavClick('/')}
             className="flex items-center gap-2 text-left cursor-pointer focus:outline-none shrink-0"
           >
-            <img
-              src="/icon-192.png"
-              alt="Opportunity Ghana"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white"
-            />
+            <ChristmasLogoAccent>
+              <img
+                src="/icon-192.png"
+                alt="Opportunity Ghana"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white"
+              />
+            </ChristmasLogoAccent>
             <span className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight whitespace-nowrap">
               Opportunity <span className="text-[#006B3F] dark:text-emerald-400">Ghana</span>
             </span>

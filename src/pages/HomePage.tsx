@@ -13,6 +13,9 @@ import { ResourceCard } from '../components/cards/ResourceCard';
 import { SkillCard } from '../components/cards/SkillCard';
 import { OpportunitySkeleton } from '../components/common/CommonUI';
 import { GHANA_REGIONS } from '../data/categories';
+import { ChristmasLightsBar } from '../components/seasonal/ChristmasLightsBar';
+import { ChristmasGreetingBanner } from '../components/seasonal/ChristmasGreetingBanner';
+import { ChristmasHeroDecor } from '../components/seasonal/ChristmasHeroDecor';
 import {
   GraduationCap,
   Compass,
@@ -137,19 +140,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   return (
     <div className="flex flex-col gap-12 sm:gap-20 [&>*]:w-full pb-4 md:pb-20 stage-ambient-surface">
-      {/* ==================================================
-          1. HOMEPAGE HERO WITH PHOTOGRAPHY & SEARCH BAR (ONE LARGE PREMIUM BANNER)
-         ================================================== */}
-      {/* ==================================================
-          1. MODERN ANIMATED HERO SECTION (Inspired by GlobalWave Tech Reference)
-         ================================================== */}
-      <section className="hidden md:block relative overflow-hidden bg-gradient-to-b from-[#F6FBF8] via-[#F8FAF9] to-white dark:from-[#0B0F17] dark:via-[#0E1420] dark:to-[#121826] pt-12 sm:pt-16 lg:pt-20 pb-14 sm:pb-18 lg:pb-22 border-b border-slate-200/80 dark:border-slate-800/80 transition-colors">
-        {/* Subtle decorative Ghanaian ambient gradient glow */}
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#006B3F] to-[#FCD116]" />
-        <div className="absolute -top-24 left-1/4 w-[550px] h-[550px] bg-gradient-to-br from-[#006B3F]/10 via-emerald-400/5 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/3 -right-20 w-[500px] h-[500px] bg-gradient-to-bl from-teal-400/10 via-[#FCD116]/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+      {/* Top Seasonal Ribbon + Hero Wrapper (grouped to avoid flex gap inflation between lights, greeting, and hero) */}
+      <div className="w-full">
+        <ChristmasLightsBar />
+        <ChristmasGreetingBanner />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* ==================================================
+            1. MODERN ANIMATED HERO SECTION
+           ================================================== */}
+        <section className="hidden md:block relative overflow-hidden bg-gradient-to-b from-[#F6FBF8] via-[#F8FAF9] to-white dark:from-[#0B0F17] dark:via-[#0E1420] dark:to-[#121826] pt-12 sm:pt-16 lg:pt-20 pb-14 sm:pb-18 lg:pb-22 border-b border-slate-200/80 dark:border-slate-800/80 transition-colors">
+          {/* Subtle decorative Ghanaian ambient gradient glow */}
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#006B3F] to-[#FCD116]" />
+          <div className="absolute -top-24 left-1/4 w-[550px] h-[550px] bg-gradient-to-br from-[#006B3F]/10 via-emerald-400/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute top-1/3 -right-20 w-[500px] h-[500px] bg-gradient-to-bl from-teal-400/10 via-[#FCD116]/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+          <ChristmasHeroDecor />
+
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
             {/* HERO LEFT COLUMN: Prominent Headline & Actions */}
             <div className="lg:col-span-7 space-y-6 sm:space-y-7 text-left">
@@ -385,7 +391,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </form>
           </div>
         </div>
-      </section>
+        </section>
+      </div>
 
       {/* ==================================================
           2. OPPORTUNITY CATEGORY SECTION
