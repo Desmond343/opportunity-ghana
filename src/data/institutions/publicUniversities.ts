@@ -25,12 +25,17 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       admissionsPhone: ['+233 302 213 850', '+233 200 452 018'],
       mainEmail: ['pad@ug.edu.gh'],
       admissionsEmail: ['admissions@ug.edu.gh'],
-      helpdesk: 'https://helpdesk.ug.edu.gh',
     },
     officialWebsiteUrl: 'https://www.ug.edu.gh',
-    admissionsPageUrl: 'https://www.ug.edu.gh/admissions',
+    admissionsPageUrl: 'https://admissions.ug.edu.gh',
     applicationPortalUrl: 'https://apply.ug.edu.gh',
-    programmesCatalogueUrl: 'https://www.ug.edu.gh/academics/programmes',
+    studentPortalUrl: 'https://sts.ug.edu.gh',
+    programmesCatalogueUrl: 'https://www.ug.edu.gh/programme-catalogue',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website (www.ug.edu.gh), admissions hub (admissions.ug.edu.gh), application portal (apply.ug.edu.gh), student portal (sts.ug.edu.gh), and programme catalogue all verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Beware of fraudsters: UG does not work with admission agents. Purchase e-vouchers only via USSD *887# or authorized partner banks (GCB, Ecobank, CBG, Fidelity).',
@@ -63,7 +68,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'Overall aggregate must meet college cut-off (typically Aggregate 6-24 depending on programme)'
         ],
         targetAudience: 'Senior High School graduates and awaiting results candidates',
-        applicationPortalUrl: 'https://apply.ug.edu.gh/undergraduate',
+        applicationPortalUrl: 'https://apply.ug.edu.gh/admissions/undergrad/login',
       },
       {
         id: 'ug-mature-2026',
@@ -87,7 +92,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
         ],
         targetAudience: 'Working adults aged 25+',
         entranceExamDate: '2026-08-15',
-        applicationPortalUrl: 'https://apply.ug.edu.gh/mature',
+        applicationPortalUrl: 'https://apply.ug.edu.gh',
       },
       {
         id: 'ug-postgrad-2026',
@@ -111,7 +116,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'Two academic referee recommendations and official degree transcripts'
         ],
         targetAudience: 'Graduate degree holders and professionals',
-        applicationPortalUrl: 'https://apply.ug.edu.gh/postgraduate',
+        applicationPortalUrl: 'https://apply.ug.edu.gh/admissions/graduate/login',
       }
     ],
     programmesSummary: {
@@ -212,12 +217,17 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       admissionsPhone: ['+233 322 061 831', '+233 240 133 010'],
       mainEmail: ['uro@knust.edu.gh'],
       admissionsEmail: ['admissions@knust.edu.gh'],
-      helpdesk: 'https://helpdesk.knust.edu.gh',
     },
     officialWebsiteUrl: 'https://www.knust.edu.gh',
     admissionsPageUrl: 'https://www.knust.edu.gh/admissions',
-    applicationPortalUrl: 'https://apps.knust.edu.gh/admissions',
-    programmesCatalogueUrl: 'https://www.knust.edu.gh/academics/programmes',
+    applicationPortalUrl: 'https://admissions.knust.edu.gh',
+    studentPortalUrl: 'https://studentportal.knust.edu.gh',
+    programmesCatalogueUrl: 'https://www.knust.edu.gh/academics',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website (www.knust.edu.gh), admissions page, admissions portal (admissions.knust.edu.gh), student portal (studentportal.knust.edu.gh), and academics catalogue verified.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Beware of scammers posing as KNUST admission officers. e-Vouchers are available at GCB Bank, Ecobank, CBG, Ghana Post, CalBank, and official USSD *887#.',
@@ -250,7 +260,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'WASSCE 2026 awaiting candidates are fully eligible'
         ],
         targetAudience: 'SHS graduates and awaiting WASSCE candidates',
-        applicationPortalUrl: 'https://apps.knust.edu.gh/admissions',
+        applicationPortalUrl: 'https://admissions.knust.edu.gh',
       },
       {
         id: 'knust-distance-2026',
@@ -272,7 +282,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'Applicants can study from regional IDL centres in Accra, Kumasi, Takoradi, Sunyani, Tamale, Koforidua'
         ],
         targetAudience: 'Working professionals and flexible learners',
-        applicationPortalUrl: 'https://apps.knust.edu.gh/admissions',
+        applicationPortalUrl: 'https://admissions.knust.edu.gh',
       }
     ],
     programmesSummary: {
@@ -332,7 +342,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase an e-Voucher from GCB, Ecobank, CBG, Ghana Post or dial *887#.',
-      'Visit the KNUST admission portal: apps.knust.edu.gh/admissions.',
+      'Visit the KNUST admission portal: admissions.knust.edu.gh.',
       'Log in with your Login ID and PIN provided on the voucher.',
       'Fill in personal bio-data, parental details, and Ghana Card number.',
       'Input WASSCE index numbers and examination year or indicate awaiting.',
@@ -378,10 +388,16 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       mainEmail: ['cird@ucc.edu.gh'],
       admissionsEmail: ['admissions@ucc.edu.gh'],
     },
-    officialWebsiteUrl: 'https://www.ucc.edu.gh',
-    admissionsPageUrl: 'https://www.ucc.edu.gh/admissions',
+    officialWebsiteUrl: 'https://ucc.edu.gh',
+    admissionsPageUrl: 'https://admissions.ucc.edu.gh',
     applicationPortalUrl: 'https://apply.ucc.edu.gh',
-    programmesCatalogueUrl: 'https://www.ucc.edu.gh/programmes',
+    studentPortalUrl: 'https://portal.ucc.edu.gh',
+    programmesCatalogueUrl: 'https://admissions.ucc.edu.gh/catalogue',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website (ucc.edu.gh), admissions hub (admissions.ucc.edu.gh), application portal (apply.ucc.edu.gh), and catalogue verified HTTP 200; student portal uses official portal.ucc.edu.gh.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UCC e-Vouchers are available at GCB Bank, Prudential Bank, Zenith Bank, CBG, GT Bank, Ghana Post, and via USSD code *966*3#.',
@@ -531,9 +547,15 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       admissionsEmail: ['admissions@uew.edu.gh'],
     },
     officialWebsiteUrl: 'https://www.uew.edu.gh',
-    admissionsPageUrl: 'https://www.uew.edu.gh/admissions',
-    applicationPortalUrl: 'https://apply.uew.edu.gh',
-    programmesCatalogueUrl: 'https://www.uew.edu.gh/academics/programmes',
+    admissionsPageUrl: 'https://www.uew.edu.gh/admissions/apply',
+    applicationPortalUrl: 'https://admissions.uew.edu.gh',
+    studentPortalUrl: 'https://suite.uew.edu.gh',
+    programmesCatalogueUrl: 'https://www.uew.edu.gh/admissions/apply/academic-programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Corrected dead apply.uew.edu.gh to live admissions.uew.edu.gh; homepage, apply hub, suite.uew.edu.gh, and academic-programmes verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UEW applications for 2026/2027 are currently open. Purchase vouchers at GCB, CBG, Zenith Bank, Ecobank, Republic Bank, or via USSD *887#.',
@@ -562,7 +584,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'Overall aggregate 36 or better for degree programmes'
         ],
         targetAudience: 'WASSCE and diploma holders',
-        applicationPortalUrl: 'https://apply.uew.edu.gh',
+        applicationPortalUrl: 'https://admissions.uew.edu.gh',
       }
     ],
     programmesSummary: {
@@ -608,7 +630,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase UEW e-voucher from GCB, CBG, Ecobank or via USSD *887#.',
-      'Go to apply.uew.edu.gh and log in with voucher serial and PIN.',
+      'Go to admissions.uew.edu.gh and log in with voucher serial and PIN.',
       'Fill in applicant details, upload passport photo, enter results.',
       'Select campus (Winneba or Ajumako) and programme choices.',
       'Review and submit form online, print application voucher slip.'
@@ -652,7 +674,13 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     officialWebsiteUrl: 'https://www.uds.edu.gh',
     admissionsPageUrl: 'https://www.uds.edu.gh/admissions',
     applicationPortalUrl: 'https://admissions.uds.edu.gh',
+    studentPortalUrl: 'https://ucm.uds.edu.gh',
     programmesCatalogueUrl: 'https://www.uds.edu.gh/academics',
+    urlVerification: {
+      status: 'needs_review',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Main website and admissions.uds.edu.gh verified HTTP 200; subpages and ucm.uds.edu.gh return WAF/timeout to automated probes and should be periodically verified manually.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UDS undergraduate and postgraduate admissions are open. e-Vouchers are obtainable at Stanbic Bank, GCB, NIB, CBG, Ecobank, Zenith Bank, and via USSD *887#.',
@@ -764,9 +792,15 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       admissionsEmail: ['admissions@uhas.edu.gh'],
     },
     officialWebsiteUrl: 'https://www.uhas.edu.gh',
-    admissionsPageUrl: 'https://www.uhas.edu.gh/admissions',
-    applicationPortalUrl: 'https://apps.uhas.edu.gh/admissions',
-    programmesCatalogueUrl: 'https://www.uhas.edu.gh/en/academics/programmes',
+    admissionsPageUrl: 'https://www.uhas.edu.gh/uhas/index.php/admission',
+    applicationPortalUrl: 'https://admissions.uhas.edu.gh',
+    studentPortalUrl: 'https://students.uhas.edu.gh/login',
+    programmesCatalogueUrl: 'https://www.uhas.edu.gh/uhas/admission/programme/undergraduate',
+    urlVerification: {
+      status: 'needs_review',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Main website, admission page, student portal, and undergraduate programmes verified HTTP 200; admissions.uhas.edu.gh timed out to automated probes.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Specialized health sciences admissions are open. Purchase e-vouchers at GCB, Zenith, or Ghana Post offices nationwide.',
@@ -795,7 +829,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
           'Credits in 3 elective subjects: Chemistry, Biology, Physics/Elective Mathematics for Medicine/Pharmacy/Lab Science'
         ],
         targetAudience: 'Science students seeking medical & healthcare careers',
-        applicationPortalUrl: 'https://apps.uhas.edu.gh/admissions',
+        applicationPortalUrl: 'https://admissions.uhas.edu.gh',
       }
     ],
     programmesSummary: {
@@ -837,7 +871,7 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase e-voucher at GCB Bank, Zenith Bank, or Ghana Post.',
-      'Log into apps.uhas.edu.gh/admissions.',
+      'Log into admissions.uhas.edu.gh.',
       'Complete online form with personal, educational, and programme choices.',
       'Upload passport picture and submit online.'
     ],
@@ -880,7 +914,13 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     officialWebsiteUrl: 'https://www.umat.edu.gh',
     admissionsPageUrl: 'https://www.umat.edu.gh/admissions',
     applicationPortalUrl: 'https://portal.umat.edu.gh/apply',
-    programmesCatalogueUrl: 'https://www.umat.edu.gh/academics/programmes',
+    studentPortalUrl: 'https://portal.umat.edu.gh',
+    programmesCatalogueUrl: 'https://www.umat.edu.gh/academics',
+    urlVerification: {
+      status: 'needs_review',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Application and student portals verified HTTP 200; main website uses Cloudflare challenge returning 403 to automated probes.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UMaT admissions open for engineering and technology. e-Vouchers are available at GCB, Ecobank, Zenith Bank, CalBank, and via USSD *887#.',
@@ -985,10 +1025,16 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       mainEmail: ['pro@upsamail.edu.gh'],
       admissionsEmail: ['admissions@upsamail.edu.gh'],
     },
-    officialWebsiteUrl: 'https://www.upsa.edu.gh',
-    admissionsPageUrl: 'https://www.upsa.edu.gh/admissions',
+    officialWebsiteUrl: 'https://upsa.edu.gh',
+    admissionsPageUrl: 'https://admissions.upsa.edu.gh',
     applicationPortalUrl: 'https://admissions.upsa.edu.gh',
-    programmesCatalogueUrl: 'https://www.upsa.edu.gh/programmes',
+    studentPortalUrl: 'https://www.upsasip.com',
+    programmesCatalogueUrl: 'https://upsa.edu.gh/programmes/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official homepage (upsa.edu.gh), admissions portal, UPSA SIP student portal, and programmes catalogue verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UPSA admissions for degree, diploma, professional courses (ICAG, ACCA, CIM), and law (LLB) are open. e-Vouchers available at Access Bank, Ecobank, CBG, or *887#.',
@@ -1095,10 +1141,16 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
       mainEmail: ['info@uenr.edu.gh'],
       admissionsEmail: ['admissions@uenr.edu.gh'],
     },
-    officialWebsiteUrl: 'https://www.uenr.edu.gh',
-    admissionsPageUrl: 'https://www.uenr.edu.gh/admissions',
+    officialWebsiteUrl: 'https://uenr.edu.gh',
+    admissionsPageUrl: 'https://uenr.edu.gh/admission-details/',
     applicationPortalUrl: 'https://admissions.uenr.edu.gh',
-    programmesCatalogueUrl: 'https://www.uenr.edu.gh/programmes',
+    studentPortalUrl: 'https://sis.uenr.edu.gh',
+    programmesCatalogueUrl: 'https://uenr.edu.gh/programmes/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website, admission-details page, admissions portal, SIS student portal, and programmes directory verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'UENR admissions are open. e-Vouchers are available at GCB Bank, CBG, Fidelity Bank, and via USSD *887#.',
@@ -1200,7 +1252,13 @@ export const PUBLIC_UNIVERSITIES: Institution[] = [
     officialWebsiteUrl: 'https://www.gctu.edu.gh',
     admissionsPageUrl: 'https://www.gctu.edu.gh/admissions',
     applicationPortalUrl: 'https://apply.gctu.edu.gh',
-    programmesCatalogueUrl: 'https://www.gctu.edu.gh/academics',
+    studentPortalUrl: 'https://gctusip.gctu.edu.gh',
+    programmesCatalogueUrl: 'https://site.gctu.edu.gh/undergraduate-programmes/',
+    urlVerification: {
+      status: 'needs_review',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official homepage, apply.gctu.edu.gh, and gctusip.gctu.edu.gh verified HTTP 200; admissions and programme subpages apply WAF restrictions to automated checks.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'GCTU admissions for Computing, Telecom Engineering, Cyber Security, and Business are open. Vouchers at CBG, GCB Bank, Ecobank, or *887#.',

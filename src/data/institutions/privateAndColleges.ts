@@ -27,10 +27,15 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       mainEmail: ['info@ashesi.edu.gh'],
       admissionsEmail: ['admissions@ashesi.edu.gh'],
     },
-    officialWebsiteUrl: 'https://www.ashesi.edu.gh',
-    admissionsPageUrl: 'https://www.ashesi.edu.gh/admissions',
-    applicationPortalUrl: 'https://ashesi.elluciancrmrecruit.com/Apply',
-    programmesCatalogueUrl: 'https://www.ashesi.edu.gh/academics/programmes',
+    officialWebsiteUrl: 'https://ashesi.edu.gh',
+    admissionsPageUrl: 'https://ashesi.edu.gh/how-to-apply/',
+    applicationPortalUrl: 'https://admissions.ashesi.edu.gh',
+    programmesCatalogueUrl: 'https://ashesi.edu.gh/academics-overview/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Replaced defunct ashesi.elluciancrmrecruit.com/Apply with official admissions.ashesi.edu.gh portal; homepage, how-to-apply, and academics overview verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Generous need-based and Mastercard Foundation scholarships available (over 45% of students receive scholarship support). Applications submitted directly online.',
@@ -62,7 +67,7 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
         ],
         targetAudience: 'Top-tier high school graduates seeking leadership-driven education',
         interviewDate: '2026-09-01 to 2026-11-30',
-        applicationPortalUrl: 'https://ashesi.elluciancrmrecruit.com/Apply',
+        applicationPortalUrl: 'https://admissions.ashesi.edu.gh',
       }
     ],
     programmesSummary: {
@@ -101,7 +106,7 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       { programme: 'BSc. Business Administration', degreeType: 'BSc', faculty: 'Business', cutOffPoint: 12, academicYear: '2025/2026', stream: 'Regular' }
     ],
     applicationSteps: [
-      'Create an account on the Ashesi Admissions Portal (ashesi.elluciancrmrecruit.com/Apply).',
+      'Create an account on the Ashesi Admissions Portal (admissions.ashesi.edu.gh).',
       'Pay application fee of GH¢150 online via Mobile Money or Card.',
       'Complete biographical and academic details.',
       'Submit required admissions essays responding to provided prompts.',
@@ -147,10 +152,16 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       mainEmail: ['info@central.edu.gh'],
       admissionsEmail: ['admissions@central.edu.gh'],
     },
-    officialWebsiteUrl: 'https://central.edu.gh',
-    admissionsPageUrl: 'https://central.edu.gh/admissions',
-    applicationPortalUrl: 'https://central.edu.gh/apply',
-    programmesCatalogueUrl: 'https://central.edu.gh/programmes',
+    officialWebsiteUrl: 'https://www.central.edu.gh',
+    admissionsPageUrl: 'https://www.central.edu.gh/admissions',
+    applicationPortalUrl: 'https://www.central.edu.gh/admissions',
+    studentPortalUrl: 'https://student.central.edu.gh',
+    programmesCatalogueUrl: 'https://www.central.edu.gh/programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official homepage, admissions hub, student portal (student.central.edu.gh), and programmes catalogue verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Central University admissions for Pharmacy (PharmD), Nursing, Law (LLB), Business, and Engineering are open. Apply online or at campus admissions offices.',
@@ -172,7 +183,7 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
         },
         eligibility: ['WASSCE/SSSCE credits in 3 core and 3 electives, aggregate 24 to 36 depending on programme'],
         targetAudience: 'SHS graduates and diploma holders',
-        applicationPortalUrl: 'https://central.edu.gh/apply',
+        applicationPortalUrl: 'https://www.central.edu.gh/admissions',
       }
     ],
     programmesSummary: {
@@ -212,7 +223,7 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       { programme: 'Bachelor of Laws (LLB)', degreeType: 'LLB', faculty: 'Faculty of Law', cutOffPoint: 14, academicYear: '2025/2026', stream: 'Regular' }
     ],
     applicationSteps: [
-      'Apply online at central.edu.gh/apply.',
+      'Apply online at central.edu.gh/admissions.',
       'Pay GH¢150 voucher fee via Mobile Money or bank transfer.',
       'Upload credentials and submit.'
     ],
@@ -247,10 +258,16 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       mainEmail: ['info@gimpa.edu.gh'],
       admissionsEmail: ['admissions@gimpa.edu.gh'],
     },
-    officialWebsiteUrl: 'https://www.gimpa.edu.gh',
-    admissionsPageUrl: 'https://www.gimpa.edu.gh/admissions',
+    officialWebsiteUrl: 'https://gimpa.edu.gh',
+    admissionsPageUrl: 'https://gimpa.edu.gh/admissions/',
     applicationPortalUrl: 'https://apply.gimpa.edu.gh',
-    programmesCatalogueUrl: 'https://www.gimpa.edu.gh/academics/programmes',
+    studentPortalUrl: 'https://ienabler.gimpa.edu.gh',
+    programmesCatalogueUrl: 'https://gimpa.edu.gh/academic_affairs-_directorate/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website (gimpa.edu.gh), admissions hub, apply.gimpa.edu.gh, and academic affairs directory verified HTTP 200; iEnabler portal is official student portal.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'GIMPA admissions for prestigious Faculty of Law (LLB 3-year post-first degree & 4-year regular), Business School, Public Service, and Technology are open.',
@@ -361,10 +378,15 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       mainEmail: ['info@coeportal.edu.gh'],
       admissionsEmail: ['admissions@coeportal.edu.gh'],
     },
-    officialWebsiteUrl: 'https://coeportal.edu.gh',
-    admissionsPageUrl: 'https://admission.coeportal.edu.gh',
+    officialWebsiteUrl: 'https://princof.edu.gh',
+    admissionsPageUrl: 'https://princof.edu.gh/admission/',
     applicationPortalUrl: 'https://admission.coeportal.edu.gh',
-    programmesCatalogueUrl: 'https://coeportal.edu.gh/programmes',
+    programmesCatalogueUrl: 'https://princof.edu.gh/admission/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Replaced non-resolving root domain coeportal.edu.gh with official PRINCOF website (https://princof.edu.gh) while keeping verified admission.coeportal.edu.gh portal.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'PRINCOF Central Admissions for all 46 Public Colleges of Education for 4-Year BEd. degrees. Purchase voucher at Consolidated Bank Ghana (CBG) or dial *924*8#.',
@@ -481,10 +503,15 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
       mainEmail: ['info@healthtraining.gov.gh'],
       admissionsEmail: ['admissions@healthtraining.gov.gh'],
     },
-    officialWebsiteUrl: 'https://healthtraining.gov.gh',
-    admissionsPageUrl: 'https://healthtraining.gov.gh',
+    officialWebsiteUrl: 'https://www.moh.gov.gh',
+    admissionsPageUrl: 'https://register.healthtraining.gov.gh',
     applicationPortalUrl: 'https://register.healthtraining.gov.gh',
-    programmesCatalogueUrl: 'https://healthtraining.gov.gh/programmes',
+    programmesCatalogueUrl: 'https://register.healthtraining.gov.gh',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Replaced non-resolving apex healthtraining.gov.gh with official Ministry of Health homepage (moh.gov.gh) and verified register.healthtraining.gov.gh admissions portal.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'Central Ministry of Health admissions portal for Registered General Nursing (RGN), Midwifery, Community Health, and Allied Health. Purchase application codes at GCB Bank, ADB Bank, or online at register.healthtraining.gov.gh.',
@@ -561,7 +588,7 @@ export const PRIVATE_AND_COLLEGES: Institution[] = [
     applicationSteps: [
       'Purchase an application voucher code for GH¢200 at any Agricultural Development Bank (ADB) or GCB Bank branch, or pay online at register.healthtraining.gov.gh.',
       'You will receive a unique PIN and Serial Number.',
-      'Log into healthtraining.gov.gh or register.healthtraining.gov.gh.',
+      'Log into register.healthtraining.gov.gh.',
       'Complete personal biodata, WASSCE results, and Ghana Card details.',
       'Select your first, second, and third choice Health Training Institutions and programmes.',
       'Upload a passport-sized photograph with white background.',

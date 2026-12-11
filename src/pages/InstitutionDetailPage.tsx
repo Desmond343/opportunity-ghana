@@ -10,6 +10,7 @@ import {
 } from '../services/deadlineService';
 import { Institution, AdmissionCycle, AdmissionStatus } from '../types/institution';
 import { getInstitutionMedia } from '../utils/institutionMedia';
+import { getSafeExternalUrl, formatUrlDisplayLabel } from '../utils/urlValidation';
 import { INSTITUTION_PROFILE_SUPPLEMENTS } from '../data/institutions/institutionProfiles';
 import { EditorialParagraphs } from '../components/common/EditorialArticle';
 import {
@@ -204,11 +205,13 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
   const { currentUser, getIdToken } = useAuth();
   const now = useCurrentTime();
 
-  // Compute live real-time institution admission statuses whenever `now` advances
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  // Compute live real-time institution admission statuses whenever `now` advances or admin edits URLs
   const institution = useMemo(() => {
     const raw = InstitutionsService.getBySlug(slug);
     return raw ? InstitutionsService.computeRealTimeStatus(raw) : null;
-  }, [slug, now]);
+  }, [slug, now, refreshTick]);
 
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -227,6 +230,12 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
     setSelectedLevel('All');
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [slug]);
+
+  useEffect(() => {
+    const handleInstitutionsUpdated = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('institutions-updated', handleInstitutionsUpdated);
+    return () => window.removeEventListener('institutions-updated', handleInstitutionsUpdated);
+  }, []);
 
   useEffect(() => {
     if (institution?.id) {
@@ -364,6 +373,12 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
   const nearestActive = InstitutionsService.getNearestActiveDeadline(institution);
   const primaryCycle = institution.admissionCycles[0];
 
+  const safeOfficialUrl = getSafeExternalUrl(institution.officialWebsiteUrl);
+  const safeAdmissionsUrl = getSafeExternalUrl(institution.admissionsPageUrl);
+  const safePortalUrl = getSafeExternalUrl(institution.applicationPortalUrl);
+  const safeStudentPortalUrl = getSafeExternalUrl(institution.studentPortalUrl);
+  const safeCatalogueUrl = getSafeExternalUrl(institution.programmesCatalogueUrl);
+
   const ownership =
     profile?.ownership ||
     (institution.institutionType.toLowerCase().includes('private') ? 'Private' : 'Public');
@@ -459,9 +474,18 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
     { label: 'Academic Year', value: institution.primaryAcademicYear },
     {
       label: 'Official Website',
-      value: institution.officialWebsiteUrl.replace(/^https?:\/\/(www\.)?/i, ''),
-      href: institution.officialWebsiteUrl
+      value: formatUrlDisplayLabel(institution.officialWebsiteUrl) || 'See institutional record',
+      href: safeOfficialUrl || undefined
     },
+    ...(safeAdmissionsUrl && safeAdmissionsUrl !== safeOfficialUrl && safeAdmissionsUrl !== safePortalUrl
+      ? [
+          {
+            label: 'Admissions Info Page',
+            value: formatUrlDisplayLabel(institution.admissionsPageUrl),
+            href: safeAdmissionsUrl
+          }
+        ]
+      : []),
     {
       label: 'Admissions Contact',
       value:
@@ -470,10 +494,19 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
         'See official portal'
     },
     {
-      label: 'Official Admissions Portal',
-      value: institution.applicationPortalUrl.replace(/^https?:\/\//i, ''),
-      href: isAcceptingApplications ? institution.applicationPortalUrl : institution.admissionsPageUrl
-    }
+      label: 'Official Application Portal',
+      value: formatUrlDisplayLabel(institution.applicationPortalUrl) || 'See admissions page',
+      href: (isAcceptingApplications ? safePortalUrl : safeAdmissionsUrl) || safeOfficialUrl || undefined
+    },
+    ...(safeStudentPortalUrl
+      ? [
+          {
+            label: 'Current Student Portal',
+            value: formatUrlDisplayLabel(institution.studentPortalUrl),
+            href: safeStudentPortalUrl
+          }
+        ]
+      : [])
   ];
 
   // Collect all unique voucher vendors / USSD codes across cycles
@@ -661,9 +694,9 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
 
             {/* Primary & Secondary Action Controls */}
             <div className="pt-2 flex flex-wrap items-center gap-3">
-              {isAcceptingApplications ? (
+              {isAcceptingApplications && (safePortalUrl || safeAdmissionsUrl) ? (
                 <a
-                  href={institution.applicationPortalUrl}
+                  href={safePortalUrl || safeAdmissionsUrl || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] text-sm font-bold rounded-lg bg-[#006B3F] hover:bg-emerald-600 text-white border border-emerald-400/30 shadow-sm transition-colors cursor-pointer"
@@ -691,15 +724,18 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
                 <ArrowDown className="w-4 h-4" />
               </button>
 
-              <a
-                href={institution.officialWebsiteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-emerald-200 hover:text-white underline underline-offset-4 transition-colors"
-              >
-                <span>Official Website</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              {safeOfficialUrl && (
+                <a
+                  href={safeOfficialUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[46px] text-xs sm:text-sm font-semibold rounded-lg border border-emerald-300/35 bg-emerald-950/50 hover:bg-emerald-900/70 text-emerald-100 transition-colors"
+                >
+                  <Globe className="w-4 h-4 text-emerald-300" />
+                  <span>Official Website</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
 
               {/* Live Overall Admission Status Indicator */}
               <div
@@ -1133,9 +1169,9 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
                   </div>
 
                   {/* Cycle CTA — NEVER active apply button when closed */}
-                  {isCycleOpen ? (
+                  {isCycleOpen && (getSafeExternalUrl(cycle.applicationPortalUrl) || safePortalUrl) ? (
                     <a
-                      href={cycle.applicationPortalUrl || institution.applicationPortalUrl}
+                      href={getSafeExternalUrl(cycle.applicationPortalUrl) || safePortalUrl || '#'}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl text-sm font-bold bg-[#006B3F] hover:bg-[#005530] text-white transition-colors"
@@ -1153,15 +1189,17 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
                             : 'Not Yet Open for Applications'}
                         </span>
                       </span>
-                      <a
-                        href={institution.admissionsPageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-semibold text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <span>Admissions Info</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                      {(safeAdmissionsUrl || safeOfficialUrl) && (
+                        <a
+                          href={safeAdmissionsUrl || safeOfficialUrl || '#'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-semibold text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Admissions Info</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
                   )}
                 </article>
@@ -1189,9 +1227,9 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
             </p>
           </div>
 
-          {institution.programmesCatalogueUrl && (
+          {safeCatalogueUrl && (
             <a
-              href={institution.programmesCatalogueUrl}
+              href={safeCatalogueUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 hover:border-[#006B3F] dark:hover:border-emerald-400 transition-colors"
@@ -1660,9 +1698,9 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
               )}
             </dl>
 
-            {isAcceptingApplications ? (
+            {isAcceptingApplications && (safePortalUrl || safeAdmissionsUrl) ? (
               <a
-                href={institution.applicationPortalUrl}
+                href={safePortalUrl || safeAdmissionsUrl || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] rounded-xl bg-[#FCD116] hover:bg-yellow-300 text-slate-950 font-bold text-sm transition-colors cursor-pointer"
@@ -1680,16 +1718,70 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
                       : 'Admissions Not Yet Announced'}
                   </span>
                 </div>
+                {(safeAdmissionsUrl || safeOfficialUrl) && (
+                  <a
+                    href={safeAdmissionsUrl || safeOfficialUrl || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/25 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+                  >
+                    <span>Check Official Admissions Page</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Separated Official Website, Admissions Page & Student Portal Directory */}
+            <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
+              {safeOfficialUrl && (
                 <a
-                  href={institution.admissionsPageUrl}
+                  href={safeOfficialUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/25 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-100 transition-colors"
                 >
-                  <span>Check Official Admissions Page</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <Globe className="w-3.5 h-3.5 text-[#FCD116]" />
+                    Official University Website
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 </a>
-              </div>
+              )}
+              {safeAdmissionsUrl && safeAdmissionsUrl !== safeOfficialUrl && safeAdmissionsUrl !== safePortalUrl && (
+                <a
+                  href={safeAdmissionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-100 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-300" />
+                    Admissions Information Page
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                </a>
+              )}
+              {safeStudentPortalUrl && (
+                <a
+                  href={safeStudentPortalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-100 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <GraduationCap className="w-3.5 h-3.5 text-emerald-300" />
+                    Student Portal (Current Students)
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                </a>
+              )}
+            </div>
+
+            {institution.urlVerification?.status === 'needs_review' && (
+              <p className="text-[11px] text-amber-200/90 bg-amber-950/40 border border-amber-500/30 rounded-lg px-3 py-2 leading-relaxed">
+                Note: This institution&apos;s portal uses strict automated firewall checks; if it does not load immediately, access it via the Official University Website link above.
+              </p>
             )}
 
             <p className="text-[11px] text-emerald-100/75 border-t border-white/10 pt-3 flex items-start gap-2 leading-relaxed">

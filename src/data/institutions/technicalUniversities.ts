@@ -27,9 +27,15 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
       admissionsEmail: ['admissions@atu.edu.gh'],
     },
     officialWebsiteUrl: 'https://atu.edu.gh',
-    admissionsPageUrl: 'https://atu.edu.gh/admissions',
+    admissionsPageUrl: 'https://atu.edu.gh/admission-overview/',
     applicationPortalUrl: 'https://application.atu.edu.gh',
-    programmesCatalogueUrl: 'https://atu.edu.gh/academics/programmes',
+    studentPortalUrl: 'https://icampus.atu.edu.gh',
+    programmesCatalogueUrl: 'https://atu.edu.gh/available-programmes/',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website, admission overview, application portal, iCampus student portal, and available programmes verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'ATU 2026/2027 admissions for BTech, HND, Diploma, and Professional programmes are open. Purchase vouchers at Fidelity Bank, Zenith Bank, GCB, CBG, or via USSD *887#.',
@@ -140,10 +146,16 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
       mainEmail: ['info@kstu.edu.gh'],
       admissionsEmail: ['admissions@kstu.edu.gh'],
     },
-    officialWebsiteUrl: 'https://kstu.edu.gh',
-    admissionsPageUrl: 'https://kstu.edu.gh/admissions',
+    officialWebsiteUrl: 'https://www.kstu.edu.gh',
+    admissionsPageUrl: 'https://www.kstu.edu.gh/index.php/admissions/how-to-apply',
     applicationPortalUrl: 'https://apply.kstu.edu.gh',
-    programmesCatalogueUrl: 'https://kstu.edu.gh/academics/programmes',
+    studentPortalUrl: 'https://student.kstu.edu.gh',
+    programmesCatalogueUrl: 'https://www.kstu.edu.gh/programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website, how-to-apply page, application portal, student portal, and programmes directory verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'KsTU BTech, HND, and Diploma admissions are open. e-Vouchers can be purchased at GCB Bank, CBG, Fidelity Bank, Zenith Bank, or via USSD *887#.',
@@ -243,9 +255,15 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
       admissionsEmail: ['admissions@ttu.edu.gh'],
     },
     officialWebsiteUrl: 'https://ttu.edu.gh',
-    admissionsPageUrl: 'https://ttu.edu.gh/admissions',
-    applicationPortalUrl: 'https://portal.ttu.edu.gh/apply',
-    programmesCatalogueUrl: 'https://ttu.edu.gh/programmes',
+    admissionsPageUrl: 'https://ttu.edu.gh/admissions/',
+    applicationPortalUrl: 'https://admissions.ttuportal.com',
+    studentPortalUrl: 'https://records.ttuportal.com',
+    programmesCatalogueUrl: 'https://ttu.edu.gh/all-programs/',
+    urlVerification: {
+      status: 'needs_review',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Official website, admissions page, and all-programs verified HTTP 200; ttuportal.com application and records portals blocked automated proxy probes.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'TTU admissions for Petroleum Refining, Welding & Fabrication, Marine Engineering, and Business are open. e-Vouchers at GCB, Zenith, CalBank, or *887#.',
@@ -271,7 +289,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
         },
         eligibility: ['WASSCE/SSSCE/TVET passes in 3 core and 3 electives, aggregate 36 or better'],
         targetAudience: 'SHS and TVET graduates',
-        applicationPortalUrl: 'https://portal.ttu.edu.gh/apply',
+        applicationPortalUrl: 'https://admissions.ttuportal.com',
       }
     ],
     programmesSummary: {
@@ -307,7 +325,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase TTU e-voucher at GCB, Zenith, CalBank or dial *887#.',
-      'Log into portal.ttu.edu.gh/apply.',
+      'Log into admissions.ttuportal.com.',
       'Complete online form and submit.'
     ],
     requiredDocuments: ['WASSCE/TVET results slip', 'Ghana Card Number', 'Passport photo'],
@@ -342,9 +360,15 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
       admissionsEmail: ['admissions@cctu.edu.gh'],
     },
     officialWebsiteUrl: 'https://cctu.edu.gh',
-    admissionsPageUrl: 'https://cctu.edu.gh/admissions',
-    applicationPortalUrl: 'https://admissions.cctu.edu.gh',
-    programmesCatalogueUrl: 'https://cctu.edu.gh/programmes',
+    admissionsPageUrl: 'https://cctu.edu.gh/admissions/',
+    applicationPortalUrl: 'https://cctu.online/admissions',
+    studentPortalUrl: 'https://cctu.online/students',
+    programmesCatalogueUrl: 'https://cctu.edu.gh/site/programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Replaced hijacked admissions.cctu.edu.gh link with verified cctu.online/admissions portal linked directly from official cctu.edu.gh homepage.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'CCTU 2026/2027 admissions are open. e-Vouchers are available at GCB Bank, CBG, Zenith Bank, or via USSD *887#.',
@@ -370,7 +394,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
         },
         eligibility: ['WASSCE/SSSCE/TVET passes in 3 core and 3 electives, aggregate 36 or better'],
         targetAudience: 'SHS and TVET candidates',
-        applicationPortalUrl: 'https://admissions.cctu.edu.gh',
+        applicationPortalUrl: 'https://cctu.online/admissions',
       }
     ],
     programmesSummary: {
@@ -400,7 +424,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase CCTU e-voucher at GCB, CBG, Zenith Bank or dial *887#.',
-      'Log into admissions.cctu.edu.gh and submit online.'
+      'Log into cctu.online/admissions and submit online.'
     ],
     requiredDocuments: ['WASSCE/TVET results slip', 'Ghana Card Number', 'Passport photo'],
     verifiedBy: 'Opportunity Ghana Verification Desk via GTEC Master Directory',
@@ -435,8 +459,14 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     },
     officialWebsiteUrl: 'https://ktu.edu.gh',
     admissionsPageUrl: 'https://ktu.edu.gh/admissions',
-    applicationPortalUrl: 'https://apply.ktu.edu.gh',
+    applicationPortalUrl: 'https://applyonline.ktu.edu.gh',
+    studentPortalUrl: 'https://connect.ktu.edu.gh',
     programmesCatalogueUrl: 'https://ktu.edu.gh/programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Replaced non-resolving apply.ktu.edu.gh with verified applyonline.ktu.edu.gh; homepage, admissions, KTU Connect, and programmes verified HTTP 200.'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'KTU admissions open for Mechatronics, AI & Computing, Renewable Energy, and Food Tech. e-Vouchers at GCB, CBG, Fidelity Bank, Zenith Bank, or *887#.',
@@ -462,7 +492,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
         },
         eligibility: ['WASSCE/SSSCE/TVET passes in 3 core and 3 electives, aggregate 36 or better'],
         targetAudience: 'SHS and TVET candidates',
-        applicationPortalUrl: 'https://apply.ktu.edu.gh',
+        applicationPortalUrl: 'https://applyonline.ktu.edu.gh',
       }
     ],
     programmesSummary: {
@@ -494,7 +524,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase KTU e-voucher at GCB, CBG, Fidelity Bank or dial *887#.',
-      'Log into apply.ktu.edu.gh and submit online form.'
+      'Log into applyonline.ktu.edu.gh and submit online form.'
     ],
     requiredDocuments: ['WASSCE/TVET results slip', 'Ghana Card Number', 'Passport photo'],
     verifiedBy: 'Opportunity Ghana Verification Desk via GTEC Master Directory',
@@ -529,8 +559,14 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     },
     officialWebsiteUrl: 'https://htu.edu.gh',
     admissionsPageUrl: 'https://htu.edu.gh/admissions',
-    applicationPortalUrl: 'https://apps.htu.edu.gh/admissions',
+    applicationPortalUrl: 'https://app.htu.edu.gh/admissions',
+    studentPortalUrl: 'https://app.htu.edu.gh/portal',
     programmesCatalogueUrl: 'https://htu.edu.gh/programmes',
+    urlVerification: {
+      status: 'verified',
+      lastCheckedAt: '2026-12-11',
+      notes: 'Verified official website (https://htu.edu.gh), corrected non-resolving apps.htu.edu.gh/admissions to app.htu.edu.gh/admissions, and separated student portal (app.htu.edu.gh/portal).'
+    },
     overallAdmissionStatus: 'OPEN',
     primaryAcademicYear: '2026/2027',
     highlightNotice: 'HTU admissions are open. e-Vouchers are available at GCB Bank, Zenith Bank, ADB, or via USSD *887#.',
@@ -556,7 +592,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
         },
         eligibility: ['WASSCE/SSSCE/TVET passes in 3 core and 3 electives, aggregate 36 or better'],
         targetAudience: 'SHS and TVET candidates',
-        applicationPortalUrl: 'https://apps.htu.edu.gh/admissions',
+        applicationPortalUrl: 'https://app.htu.edu.gh/admissions',
       }
     ],
     programmesSummary: {
@@ -586,7 +622,7 @@ export const TECHNICAL_UNIVERSITIES: Institution[] = [
     ],
     applicationSteps: [
       'Purchase HTU e-voucher at GCB, Zenith Bank or dial *887#.',
-      'Log into apps.htu.edu.gh/admissions and submit.'
+      'Log into app.htu.edu.gh/admissions and submit.'
     ],
     requiredDocuments: ['WASSCE/TVET results slip', 'Ghana Card Number', 'Passport photo'],
     verifiedBy: 'Opportunity Ghana Verification Desk via GTEC Master Directory',

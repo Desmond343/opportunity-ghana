@@ -2,6 +2,8 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import multer from 'multer';
 import { adminDb, adminAuth, isInitialized } from './server/firebaseAdmin.ts';
 import { verifyUserToken } from './server/authMiddleware.ts';
@@ -3491,6 +3493,189 @@ app.post('/api/admin/competition-research/publish', verifyAdminAuth, async (req,
   } catch (error: any) {
     console.error('Error publishing competition:', error);
     return res.status(500).json({ error: error.message || 'Failed to publish competition' });
+  }
+});
+
+// =========================================================================
+// INSTITUTION URL LIVE VERIFICATION ENDPOINT (Admin only, SSRF-protected)
+// =========================================================================
+function isBlockedIpAddress(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!ip) return true;
+  if (ip.startsWith('::ffff:')) {
+    return isBlockedIpAddress(ip.slice(7));
+  }
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const parts = ip.split('.').map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (version === 6) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // Unique local
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) {
+      return true; // Link-local fe80::/10
+    }
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicTargetUrl(rawUrl: string): Promise<URL> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only http:// and https:// URLs are permitted.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs with embedded credentials are not permitted.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    !host.includes('.') ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    throw new Error('Local or internal hostnames are not permitted.');
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIpAddress(host)) {
+      throw new Error('Private or loopback IP addresses are not permitted.');
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true });
+  if (!records.length || records.some((r) => isBlockedIpAddress(r.address))) {
+    throw new Error('Target domain resolved to a restricted network address.');
+  }
+  return parsed;
+}
+
+app.post('/api/admin/institutions/verify-url', verifyAdminAuth, async (req, res) => {
+  try {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl) {
+      return res.status(400).json({ error: 'A valid URL string is required.' });
+    }
+
+    let currentUrl: URL;
+    try {
+      currentUrl = await assertPublicTargetUrl(rawUrl);
+    } catch (validationErr: any) {
+      return res.status(400).json({ error: validationErr?.message || 'Invalid or restricted URL.' });
+    }
+
+    const maxRedirects = 4;
+    let response: Response | null = null;
+    let redirectCount = 0;
+
+    while (redirectCount <= maxRedirects) {
+      response = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; OpportunityGhanaDirectoryVerifier/1.0)',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        }
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) break;
+        const nextUrl = new URL(location, currentUrl);
+        currentUrl = await assertPublicTargetUrl(nextUrl.toString());
+        redirectCount += 1;
+        continue;
+      }
+      break;
+    }
+
+    if (!response) {
+      return res.json({
+        reachable: false,
+        status: 'needs_review',
+        httpStatus: 0,
+        finalUrl: currentUrl.toString(),
+        title: '',
+        note: 'No HTTP response received. Please verify in browser.'
+      });
+    }
+
+    const httpStatus = response.status;
+    let title = '';
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      const bodyChunk = (await response.text()).slice(0, 65536);
+      const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(bodyChunk);
+      if (titleMatch && titleMatch[1]) {
+        title = titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 160);
+      }
+    }
+
+    const suspiciousTitle = /(marwah4d|slot\s*gacor|togel|domain\s*for\s*sale|parked\s*domain|buy\s*this\s*domain)/i.test(
+      title
+    );
+    if (suspiciousTitle) {
+      return res.json({
+        reachable: false,
+        status: 'unreachable',
+        httpStatus,
+        finalUrl: currentUrl.toString(),
+        title,
+        note: 'Warning: Destination title appears to belong to spam or a parked domain. Do not link directly.'
+      });
+    }
+
+    if (httpStatus >= 200 && httpStatus < 400) {
+      return res.json({
+        reachable: true,
+        status: 'verified',
+        httpStatus,
+        finalUrl: currentUrl.toString(),
+        title,
+        note: `Verified live response (HTTP ${httpStatus}).`
+      });
+    }
+
+    if (httpStatus === 403 || httpStatus === 405 || httpStatus === 406 || httpStatus === 429 || httpStatus >= 500) {
+      return res.json({
+        reachable: false,
+        status: 'needs_review',
+        httpStatus,
+        finalUrl: currentUrl.toString(),
+        title,
+        note: `Automated probe returned HTTP ${httpStatus} (possible WAF/bot protection). Verify manually in a browser.`
+      });
+    }
+
+    return res.json({
+      reachable: false,
+      status: 'unreachable',
+      httpStatus,
+      finalUrl: currentUrl.toString(),
+      title,
+      note: `Destination returned HTTP ${httpStatus}. Check whether this page moved.`
+    });
+  } catch (err: any) {
+    const msg = err?.cause?.code || err?.message || 'Connection failed';
+    return res.json({
+      reachable: false,
+      status: 'needs_review',
+      httpStatus: 0,
+      finalUrl: typeof req.body?.url === 'string' ? req.body.url : '',
+      title: '',
+      note: `Automated check was inconclusive (${msg}). Verify manually in a browser before modifying.`
+    });
   }
 });
 

@@ -37,17 +37,26 @@ export const InstitutionsPage: React.FC<InstitutionsPageProps> = ({
   const [admissionStatusFilter, setAdmissionStatusFilter] = useState<string>('All');
   const [savedIds, setSavedIds] = useState<string[]>(() => SavedService.getSavedIds());
 
+  const [refreshTick, setRefreshTick] = useState(0);
+
   const institutions = useMemo(() => {
     return InstitutionsService.getAll();
-  }, []);
+  }, [refreshTick]);
 
   useEffect(() => {
     setSavedIds(SavedService.getSavedIds());
     const handleUpdate = () => {
       setSavedIds(SavedService.getSavedIds());
     };
+    const handleInstitutionsUpdated = () => {
+      setRefreshTick((t) => t + 1);
+    };
     window.addEventListener('saved-opportunities-changed', handleUpdate);
-    return () => window.removeEventListener('saved-opportunities-changed', handleUpdate);
+    window.addEventListener('institutions-updated', handleInstitutionsUpdated);
+    return () => {
+      window.removeEventListener('saved-opportunities-changed', handleUpdate);
+      window.removeEventListener('institutions-updated', handleInstitutionsUpdated);
+    };
   }, []);
 
   const handleToggleSave = () => {

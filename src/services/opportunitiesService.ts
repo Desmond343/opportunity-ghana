@@ -9,9 +9,10 @@ import { VERIFIED_REAL_SCHOLARSHIPS } from '../data/verifiedOpportunities';
 import { VERIFIED_REAL_JOBS_AND_INTERNSHIPS } from '../data/verifiedJobsAndInternships';
 import { VERIFIED_REAL_COMPETITIONS } from '../data/verifiedCompetitions';
 import { VERIFIED_EXPANDED_OPPORTUNITIES } from '../data/verifiedExpandedOpportunities';
-import { ALL_INSTITUTIONS } from '../data/institutions/index';
+import { InstitutionsService } from './institutionsService';
 import { Institution } from '../types/institution';
 import { ensureUniqueOpportunityImages } from '../utils/cardBackgrounds';
+import { getSafeExternalUrl } from '../utils/urlValidation';
 import { detectDuplicates } from './duplicateDetection';
 import { 
   collection, 
@@ -63,8 +64,15 @@ export function convertInstitutionToOpportunity(inst: Institution): Opportunity 
       'WASSCE / SSSCE Credit Passes (A1-C6) in 3 core and 3 relevant elective subjects',
       'Mature applicants and Diploma / HND top-up routes available'
     ],
-    applicationUrl: inst.applicationPortalUrl || inst.admissionsPageUrl || inst.officialWebsiteUrl,
-    officialApplicationUrl: inst.applicationPortalUrl || inst.admissionsPageUrl,
+    applicationUrl:
+      getSafeExternalUrl(inst.applicationPortalUrl) ||
+      getSafeExternalUrl(inst.admissionsPageUrl) ||
+      getSafeExternalUrl(inst.officialWebsiteUrl) ||
+      '',
+    officialApplicationUrl:
+      getSafeExternalUrl(inst.applicationPortalUrl) ||
+      getSafeExternalUrl(inst.admissionsPageUrl) ||
+      '',
     applicationMethod: 'external_portal',
     applicationInstructions: inst.highlightNotice || 'Purchase the official application e-voucher through designated bank branches or authorized USSD codes, then complete your application online.',
     deadline: deadline,
@@ -99,7 +107,7 @@ export function convertInstitutionToOpportunity(inst: Institution): Opportunity 
 }
 
 export function getInstitutionOpportunities(): Opportunity[] {
-  return ALL_INSTITUTIONS.map(convertInstitutionToOpportunity);
+  return InstitutionsService.getAll().map(convertInstitutionToOpportunity);
 }
 
 export function matchesCategory(o: Opportunity, category?: string): boolean {
@@ -586,7 +594,7 @@ export const OpportunitiesService = {
     const found = items.find(o => o.id === id || o.slug === id);
     if (found) return found;
 
-    const inst = ALL_INSTITUTIONS.find(i => i.id === id || i.slug === id);
+    const inst = InstitutionsService.getById(id);
     if (inst) {
       return convertInstitutionToOpportunity(inst);
     }
@@ -615,7 +623,7 @@ export const OpportunitiesService = {
     const found = items.find(o => o.slug === slug || o.id === slug);
     if (found) return found;
 
-    const inst = ALL_INSTITUTIONS.find(i => i.slug === slug || i.id === slug);
+    const inst = InstitutionsService.getBySlug(slug);
     if (inst) {
       return convertInstitutionToOpportunity(inst);
     }

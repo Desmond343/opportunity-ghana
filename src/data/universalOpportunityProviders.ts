@@ -431,7 +431,7 @@ export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: Omit<DiscoveredOpportunit
     deadline: '2026-11-15T23:59:59Z',
     isDeadlineVerified: true,
     academicYear: '2026/2027',
-    officialApplicationUrl: 'https://admission.ug.edu.gh/',
+    officialApplicationUrl: 'https://admissions.ug.edu.gh/',
     applicationInstructions: 'Purchase a University of Ghana E-Voucher from accredited banks (GCB, Ecobank, Zenith) or dial *887*18#. Log into the UG Admissions Portal using the Serial Number and PIN.',
     documentsRequired: [
       'WASSCE / SSSCE Statement of Results',
@@ -439,11 +439,11 @@ export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: Omit<DiscoveredOpportunit
       'Birth Certificate'
     ],
     sourceName: 'University of Ghana Official Admissions Directorate',
-    sourceUrl: 'https://admission.ug.edu.gh/',
+    sourceUrl: 'https://admissions.ug.edu.gh/',
     sourceTier: 'tier1_official_provider',
     sourceLastChecked: '2026-10-03',
     imageUrl: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800&auto=format&fit=crop&q=80',
-    imageSourceUrl: 'https://admission.ug.edu.gh/',
+    imageSourceUrl: 'https://admissions.ug.edu.gh/',
     imageSourceName: 'University of Ghana Public Affairs',
     imageLicense: 'Official University Media (Attributed)',
     isImageVerified: true
@@ -482,7 +482,7 @@ export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: Omit<DiscoveredOpportunit
     deadline: '2026-10-31T23:59:59Z',
     isDeadlineVerified: true,
     academicYear: '2026/2027',
-    officialApplicationUrl: 'https://apps.knust.edu.gh/admissions/',
+    officialApplicationUrl: 'https://admissions.knust.edu.gh/',
     applicationInstructions: 'Purchase the KNUST application E-Voucher via USSD (*447*160#) or Ghana Post, log into the KNUST Admissions Portal, complete details, and submit.',
     documentsRequired: [
       'WASSCE Results Slip',
@@ -490,11 +490,11 @@ export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: Omit<DiscoveredOpportunit
       'Endorsement from Senior High School Head'
     ],
     sourceName: 'KNUST Academic Affairs Directorate',
-    sourceUrl: 'https://apps.knust.edu.gh/admissions/',
+    sourceUrl: 'https://admissions.knust.edu.gh/',
     sourceTier: 'tier1_official_provider',
     sourceLastChecked: '2026-10-02',
     imageUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?w=800&auto=format&fit=crop&q=80',
-    imageSourceUrl: 'https://apps.knust.edu.gh/',
+    imageSourceUrl: 'https://admissions.knust.edu.gh/',
     imageSourceName: 'KNUST Media Unit',
     imageLicense: 'Official University Media',
     isImageVerified: true

@@ -644,7 +644,7 @@ export const INSTITUTION_PROFILE_SUPPLEMENTS: Record<string, InstitutionProfileS
     ],
     feesGuidance: {
       undergraduate:
-        'Published annually in USD/GHS equivalent on ashesi.edu.gh/admissions/tuition-and-fees, covering tuition and optional residential/meal plans.',
+        'Published annually in USD/GHS equivalent on ashesi.edu.gh/how-to-apply/, covering tuition and optional residential/meal plans.',
       financialAid:
         'Over 45% of students receive need-based financial aid or full Mastercard Foundation Scholarships covering tuition, housing, and stipends.'
     }

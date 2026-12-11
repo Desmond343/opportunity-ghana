@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { Institution } from '../../types/institution';
 import { InstitutionsService } from '../../services/institutionsService';
 import { getInstitutionMedia } from '../../utils/institutionMedia';
+import { getSafeExternalUrl } from '../../utils/urlValidation';
 import {
   MapPin,
   Clock,
   ExternalLink,
   ChevronRight,
   Bookmark,
-  Building2
+  Building2,
+  Globe
 } from 'lucide-react';
 
 interface InstitutionCardProps {
@@ -28,6 +30,8 @@ export const InstitutionCard: React.FC<InstitutionCardProps> = ({
   const primaryCycle = institution.admissionCycles[0];
   const media = getInstitutionMedia(institution);
   const [imgSrc, setImgSrc] = useState(media.url);
+  const safeWebsiteUrl = getSafeExternalUrl(institution.officialWebsiteUrl);
+  const safePortalUrl = getSafeExternalUrl(institution.applicationPortalUrl);
 
   const getStatusBadge = () => {
     switch (institution.overallAdmissionStatus) {
@@ -206,24 +210,42 @@ export const InstitutionCard: React.FC<InstitutionCardProps> = ({
         </div>
 
         {/* 3. Desktop Separate Footer Actions (Bottom of Card) */}
-        <div className="hidden md:flex pt-2.5 border-t border-slate-100 dark:border-slate-800/80 items-center justify-between gap-3">
-          <a
-            href={institution.applicationPortalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors py-1"
-          >
-            <span>Portal</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+        <div className="hidden md:flex pt-2.5 border-t border-slate-100 dark:border-slate-800/80 items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            {safeWebsiteUrl && (
+              <a
+                href={safeWebsiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title={`Official Website: ${institution.officialWebsiteUrl}`}
+                className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-[#006B3F] dark:hover:text-emerald-400 transition-colors py-1"
+              >
+                <Globe className="w-3.5 h-3.5 text-[#006B3F] dark:text-emerald-400 shrink-0" />
+                <span>Website</span>
+              </a>
+            )}
+            {safePortalUrl && safePortalUrl !== safeWebsiteUrl && (
+              <a
+                href={safePortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title={`Admissions Portal: ${institution.applicationPortalUrl}`}
+                className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors py-1"
+              >
+                <span>Portal</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
 
           <button
             onClick={(e) => {
               e.stopPropagation();
               onNavigate(`/institutions/${institution.slug}`);
             }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#006B3F] hover:bg-emerald-800 text-white shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#006B3F] hover:bg-emerald-800 text-white shadow-2xs transition-all cursor-pointer shrink-0"
           >
             <span>Details</span>
             <ChevronRight className="w-3.5 h-3.5 text-[#FCD116]" />

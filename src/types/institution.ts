@@ -125,7 +125,13 @@ export interface Institution {
   officialWebsiteUrl: string;
   admissionsPageUrl: string;
   applicationPortalUrl: string;
+  studentPortalUrl?: string;
   programmesCatalogueUrl?: string;
+  urlVerification?: {
+    status: 'verified' | 'needs_review' | 'unverified';
+    lastCheckedAt?: string;
+    notes?: string;
+  };
 
   // Overall Admission State
   overallAdmissionStatus: AdmissionStatus;

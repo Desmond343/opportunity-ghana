@@ -66,15 +66,19 @@ assert.ok(
 );
 console.log('PASS: Content section uses solid white / dark slate neutral background');
 
-// Check that Portal and Details buttons are in a separate footer
+// Check that Website, Portal, and Details buttons are in a separate footer with URL safety
 assert.ok(
-  cardCode.includes('Portal') && cardCode.includes('ExternalLink') && cardCode.includes('Details'),
-  'FAIL: Portal link and Details button must be in the footer'
+  cardCode.includes('Website') &&
+    cardCode.includes('Portal') &&
+    cardCode.includes('ExternalLink') &&
+    cardCode.includes('Details') &&
+    cardCode.includes('getSafeExternalUrl'),
+  'FAIL: Website link, Portal link, Details button, and URL sanitization must be in the footer'
 );
 assert.ok(
   cardCode.includes('border-t border-slate-100'),
   'FAIL: Footer must have top border separation'
 );
-console.log('PASS: Footer contains isolated Portal link and green Details button');
+console.log('PASS: Footer contains separated Official Website, Admissions Portal, and green Details button');
 
 console.log('ALL INSTITUTION CARD LAYOUT TESTS PASSED SUCCESSFULLY!');

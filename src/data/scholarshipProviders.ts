@@ -203,7 +203,7 @@ export const VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS = [
     openingDate: '2026-01-15T00:00:00Z',
     isDeadlineVerified: true,
     academicYear: '2026/2027',
-    officialApplicationUrl: 'https://www.ashesi.edu.gh/admissions/scholarships/mastercard-foundation-scholars-program/',
+    officialApplicationUrl: 'https://ashesi.edu.gh/scholarships/',
     applicationInstructions: 'Apply through the Ashesi University online application portal. Select "Yes" to indicate interest in financial aid and the Mastercard Foundation Scholars Program during the application process.',
     documentsRequired: [
       'Official WASSCE statement of results or certificate',
@@ -212,11 +212,11 @@ export const VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS = [
       'Two referee contact forms'
     ],
     sourceName: 'Ashesi University Official Admissions & Scholarship Office',
-    sourceUrl: 'https://www.ashesi.edu.gh/admissions/how-to-apply/',
+    sourceUrl: 'https://ashesi.edu.gh/how-to-apply/',
     sourceTier: 'tier1_official_provider' as const,
     sourceLastChecked: '2026-10-01',
     imageUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?w=800&auto=format&fit=crop&q=80',
-    imageSourceUrl: 'https://www.ashesi.edu.gh/',
+    imageSourceUrl: 'https://ashesi.edu.gh/',
     imageSourceName: 'Ashesi University Institutional Media',
     imageLicense: 'Official University Media (Attributed)',
     isImageVerified: true
