@@ -1,5 +1,6 @@
 import { AlertSubscription, AlertSubscriberMetrics } from '../types/database';
 import { auth, db, isFirebaseConfigured } from './firebase';
+import { FirebaseAuthService } from './firebase/authService';
 import {
   collection,
   doc,
@@ -966,117 +967,163 @@ export const AlertSubscriptionsService = {
   },
 
   // =========================================================================
-  // GOOGLE SHEETS INTEGRATION CLIENT METHODS
+  // GOOGLE SHEETS INTEGRATION CLIENT METHODS (Resilient JSON & Token Handling)
   // =========================================================================
 
-  async getGoogleSheetsStatus(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/status', {
-      headers: {
+  async safeGoogleSheetsFetch(
+    url: string,
+    init: RequestInit = {},
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>,
+    timeoutMs = 15000
+  ): Promise<any> {
+    const perform = async (forceRefreshToken: boolean) => {
+      const token = await getOptionalAuthToken(tokenGetter, forceRefreshToken);
+      const sheetsAccessToken = FirebaseAuthService.getCachedSheetsAccessToken();
+      const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    });
-    return res.json();
+        ...(init.headers as Record<string, string> | undefined),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(sheetsAccessToken ? { 'X-Google-Access-Token': sheetsAccessToken } : {})
+      };
+      return fetchWithTimeout(url, { ...init, headers }, timeoutMs);
+    };
+
+    let res = await perform(false);
+    if (res.status === 401 && tokenGetter) {
+      try {
+        res = await perform(true);
+      } catch {}
+    }
+
+    const rawText = await res.text();
+    let parsed: any = null;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      const cleaned = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const snippet = cleaned ? cleaned.slice(0, 140) : 'Empty response';
+      return {
+        success: false,
+        status: res.status,
+        isNonJsonResponse: true,
+        error: `Google Sheets API returned an unexpected non-JSON response (HTTP ${res.status}): "${snippet}".`
+      };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return {
+        success: false,
+        status: res.status,
+        error: `Google Sheets API returned an invalid response payload (HTTP ${res.status}).`
+      };
+    }
+
+    return {
+      ...parsed,
+      success: typeof parsed.success === 'boolean' ? parsed.success : res.ok,
+      status: res.status
+    };
   },
 
-  async getGoogleSheetsAuthUrl(tokenGetter?: () => Promise<string | null>): Promise<{ success: boolean; authUrl?: string; error?: string; redirectUri?: string }> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/auth-url', {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    });
-    return res.json();
+  async getGoogleSheetsStatus(tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>): Promise<any> {
+    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/status', { method: 'GET' }, tokenGetter);
   },
 
-  async connectGoogleSheetsToken(accessToken: string, email?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/connect-token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+  async getGoogleSheetsAuthUrl(
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+  ): Promise<{ success: boolean; authUrl?: string; error?: string; details?: string; redirectUri?: string; code?: string }> {
+    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/auth-url', { method: 'GET' }, tokenGetter);
+  },
+
+  async connectGoogleSheetsToken(
+    accessToken: string,
+    email?: string,
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+  ): Promise<any> {
+    return this.safeGoogleSheetsFetch(
+      '/api/admin/google-sheets/connect-token',
+      {
+        method: 'POST',
+        body: JSON.stringify({ accessToken, email })
       },
-      body: JSON.stringify({ accessToken, email })
-    });
-    return res.json();
+      tokenGetter
+    );
   },
 
-  async saveGoogleSheetsCredentials(clientId: string, clientSecret: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/config', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+  async saveGoogleSheetsCredentials(
+    clientId: string,
+    clientSecret: string,
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+  ): Promise<any> {
+    return this.safeGoogleSheetsFetch(
+      '/api/admin/google-sheets/config',
+      {
+        method: 'POST',
+        body: JSON.stringify({ clientId, clientSecret })
       },
-      body: JSON.stringify({ clientId, clientSecret })
-    });
-    return res.json();
+      tokenGetter
+    );
   },
 
-  async createGoogleSpreadsheet(title?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/create-spreadsheet', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+  async listGoogleSpreadsheets(tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>): Promise<any> {
+    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/spreadsheets', { method: 'GET' }, tokenGetter);
+  },
+
+  async getGoogleSpreadsheetTabs(
+    spreadsheetId?: string,
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+  ): Promise<any> {
+    const qs = spreadsheetId ? `?spreadsheetId=${encodeURIComponent(spreadsheetId)}` : '';
+    return this.safeGoogleSheetsFetch(`/api/admin/google-sheets/worksheets${qs}`, { method: 'GET' }, tokenGetter);
+  },
+
+  async createGoogleSpreadsheet(
+    title?: string,
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>,
+    sheetName?: string
+  ): Promise<any> {
+    return this.safeGoogleSheetsFetch(
+      '/api/admin/google-sheets/create-spreadsheet',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          title: title || 'Opportunity Ghana - Email Subscribers',
+          sheetName: sheetName || 'Email Subscribers'
+        })
       },
-      body: JSON.stringify({ title: title || 'Opportunity Ghana - Email Subscribers' })
-    });
-    return res.json();
+      tokenGetter
+    );
   },
 
-  async selectGoogleSpreadsheet(spreadsheetId: string, sheetName?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/select-spreadsheet', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+  async selectGoogleSpreadsheet(
+    spreadsheetId: string,
+    sheetName?: string,
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+  ): Promise<any> {
+    return this.safeGoogleSheetsFetch(
+      '/api/admin/google-sheets/select-spreadsheet',
+      {
+        method: 'POST',
+        body: JSON.stringify({ spreadsheetId, sheetName })
       },
-      body: JSON.stringify({ spreadsheetId, sheetName })
-    });
-    return res.json();
+      tokenGetter
+    );
   },
 
-  async testGoogleSheetsConnection(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/test-connection', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    });
-    return res.json();
+  async testGoogleSheetsConnection(tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>): Promise<any> {
+    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/test-connection', { method: 'POST' }, tokenGetter);
   },
 
-  async syncGoogleSheets(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    }, 30000);
-    return res.json();
+  async syncGoogleSheets(tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>): Promise<any> {
+    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/sync', { method: 'POST' }, tokenGetter, 30000);
   },
 
-  async disconnectGoogleSheets(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    const token = await getOptionalAuthToken(tokenGetter);
-    const res = await fetchWithTimeout('/api/admin/google-sheets/disconnect', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    });
-    return res.json();
+  async disconnectGoogleSheets(tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>): Promise<any> {
+    const res = await this.safeGoogleSheetsFetch('/api/admin/google-sheets/disconnect', { method: 'POST' }, tokenGetter);
+    if (res?.success) {
+      FirebaseAuthService.clearCachedSheetsAccessToken();
+    }
+    return res;
   },
 
   getLocalCachedSubscribers(): AlertSubscription[] {

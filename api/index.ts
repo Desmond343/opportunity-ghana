@@ -1,9 +1,9 @@
-import app from '../server.ts';
+import { handleVercelApiRequest } from '../server/vercelApiHandler.ts';
 
 /**
  * Vercel Serverless Function entry point for Opportunity Ghana API.
- * Delegates incoming requests to Express app.
+ * Uses lightweight direct routing for Google Sheets and JSON-guarded lazy loading for main app routes.
  */
-export default function handler(req: any, res: any) {
-  return app(req, res);
+export default async function handler(req: any, res: any) {
+  return handleVercelApiRequest(req, res);
 }

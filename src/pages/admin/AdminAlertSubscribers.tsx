@@ -91,15 +91,68 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   const [existingSheetInput, setExistingSheetInput] = useState('');
   const [existingTabName, setExistingTabName] = useState('Email Subscribers');
   const [sheetActionLoading, setSheetActionLoading] = useState(false);
+  const [availableSpreadsheets, setAvailableSpreadsheets] = useState<Array<{ id: string; name: string; url: string }>>([]);
+  const [loadingSpreadsheets, setLoadingSpreadsheets] = useState(false);
+  const [availableTabs, setAvailableTabs] = useState<Array<{ sheetId: number; title: string }>>([]);
+  const [loadingTabs, setLoadingTabs] = useState(false);
 
   const loadSheetsStatus = async () => {
     try {
       const res = await AlertSubscriptionsService.getGoogleSheetsStatus(getIdToken);
       if (res && res.success) {
         setSheetsConfig(res);
+      } else if (res && res.isNonJsonResponse && res.error) {
+        setActionError(res.error);
       }
     } catch (err) {
       console.warn('[AdminAlertSubscribers] Error loading sheets status:', err);
+    }
+  };
+
+  const loadUserSpreadsheets = async () => {
+    setLoadingSpreadsheets(true);
+    try {
+      const res = await AlertSubscriptionsService.listGoogleSpreadsheets(getIdToken);
+      if (res && res.success && Array.isArray(res.spreadsheets)) {
+        setAvailableSpreadsheets(res.spreadsheets);
+      }
+    } catch (err) {
+      console.warn('[AdminAlertSubscribers] Could not list spreadsheets:', err);
+    } finally {
+      setLoadingSpreadsheets(false);
+    }
+  };
+
+  const loadSpreadsheetTabs = async (spreadsheetIdOrUrl: string) => {
+    if (!spreadsheetIdOrUrl.trim()) return;
+    setLoadingTabs(true);
+    try {
+      const res = await AlertSubscriptionsService.getGoogleSpreadsheetTabs(spreadsheetIdOrUrl.trim(), getIdToken);
+      if (res && res.success && Array.isArray(res.sheets)) {
+        setAvailableTabs(res.sheets);
+        const titles = res.sheets.map((s: any) => s.title);
+        if (titles.length > 0 && !titles.includes(existingTabName)) {
+          setExistingTabName(titles.includes('Email Subscribers') ? 'Email Subscribers' : titles[0]);
+        }
+      } else if (res && res.error) {
+        setActionError(res.error);
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'Could not load worksheet tabs.');
+    } finally {
+      setLoadingTabs(false);
+    }
+  };
+
+  const openSpreadsheetModal = () => {
+    setSpreadsheetMode(sheetsConfig.spreadsheetId ? 'link' : 'create');
+    setExistingSheetInput(sheetsConfig.spreadsheetId || '');
+    setExistingTabName(sheetsConfig.sheetName || 'Email Subscribers');
+    setAvailableTabs([]);
+    setShowSpreadsheetModal(true);
+    loadUserSpreadsheets();
+    if (sheetsConfig.spreadsheetId) {
+      loadSpreadsheetTabs(sheetsConfig.spreadsheetId);
     }
   };
 
@@ -123,32 +176,43 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   const handleConnectGoogleSheets = async () => {
     setSheetsLoading(true);
     setActionError(null);
+    setActionSuccess(null);
     try {
-      // 1. First attempt direct client-side popup OAuth with Google Sheets & Drive scopes
+      // Step 1: Obtain Google OAuth token via isolated Firebase popup (never overwrites admin session)
+      let popupToken: { accessToken: string; email: string } | null = null;
       try {
-        const { accessToken, email } = await FirebaseAuthService.requestSheetsAccessToken();
-        const connectRes = await AlertSubscriptionsService.connectGoogleSheetsToken(accessToken, email, getIdToken);
-        if (connectRes && connectRes.success) {
-          setActionSuccess('Google Sheets connected successfully!');
-          await loadSheetsStatus();
-          setTimeout(() => setActionSuccess(null), 5000);
-          return;
-        }
+        popupToken = await FirebaseAuthService.requestSheetsAccessToken();
       } catch (popupErr: any) {
         if (popupErr?.code === 'auth/popup-closed-by-user') {
           return;
         }
-        console.warn('[AdminAlertSubscribers] Popup auth note, checking fallback:', popupErr);
-        // Fall back to server auth-url if available
-        const res = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken);
-        if (res && res.success && res.authUrl) {
-          window.location.href = res.authUrl;
+        // If popup failed/blocked/unauthorized-domain, check if server-side OAuth redirect URL is configured
+        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken);
+        if (authUrlRes && authUrlRes.success && authUrlRes.authUrl) {
+          window.location.href = authUrlRes.authUrl;
           return;
         }
-        throw popupErr;
+        throw new Error(popupErr?.message || authUrlRes?.error || 'Google authorization failed.');
+      }
+
+      // Step 2: Persist verified token on the backend (outside popup try/catch so server errors are surfaced directly)
+      const connectRes = await AlertSubscriptionsService.connectGoogleSheetsToken(
+        popupToken.accessToken,
+        popupToken.email,
+        getIdToken
+      );
+
+      if (connectRes && connectRes.success) {
+        setActionSuccess('Google Sheets connected successfully!');
+        await loadSheetsStatus();
+        setTimeout(() => setActionSuccess(null), 5000);
+      } else {
+        setActionError(
+          connectRes?.error || 'Could not save Google Sheets connection on the server. Please try again.'
+        );
       }
     } catch (err: any) {
-      setActionError(err.message || 'Could not connect Google Sheets');
+      setActionError(err?.message || 'Could not connect Google Sheets');
     } finally {
       setSheetsLoading(false);
     }
@@ -162,13 +226,13 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
       const res = await AlertSubscriptionsService.syncGoogleSheets(getIdToken);
       if (res && res.success) {
         setActionSuccess(res.message || 'Subscribers successfully synced to Google Sheets!');
-        loadSheetsStatus();
+        await loadSheetsStatus();
         setTimeout(() => setActionSuccess(null), 6000);
       } else {
-        setActionError(res.error || 'Failed to sync with Google Sheets');
+        setActionError(res?.error || 'Failed to sync with Google Sheets');
       }
     } catch (err: any) {
-      setActionError(err.message || 'Error syncing with Google Sheets');
+      setActionError(err?.message || 'Error syncing with Google Sheets');
     } finally {
       setSheetsSyncing(false);
     }
@@ -670,21 +734,37 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
                   Target Spreadsheet
                 </span>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block mt-1" title={sheetsConfig.spreadsheetName}>
-                  {sheetsConfig.spreadsheetName || 'Opportunity Ghana - Email Subscribers'}
-                </span>
-                {sheetsConfig.spreadsheetUrl ? (
-                  <a
-                    href={sheetsConfig.spreadsheetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[10px] font-bold text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 mt-0.5"
-                  >
-                    <span>Open in Google Sheets</span>
-                    <ExternalLink className="w-2.5 h-2.5" />
-                  </a>
+                {sheetsConfig.spreadsheetId ? (
+                  <>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block mt-1" title={sheetsConfig.spreadsheetName}>
+                      {sheetsConfig.spreadsheetName || 'Connected Spreadsheet'}
+                    </span>
+                    {sheetsConfig.spreadsheetUrl ? (
+                      <a
+                        href={sheetsConfig.spreadsheetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-bold text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 mt-0.5"
+                      >
+                        <span>Open in Google Sheets</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 block mt-0.5">ID: {sheetsConfig.spreadsheetId?.slice(0, 10)}...</span>
+                    )}
+                  </>
                 ) : (
-                  <span className="text-[10px] text-slate-400 block mt-0.5">ID: {sheetsConfig.spreadsheetId?.slice(0, 10)}...</span>
+                  <>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block mt-1">
+                      Not selected yet
+                    </span>
+                    <button
+                      onClick={openSpreadsheetModal}
+                      className="text-[10px] font-bold text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 mt-0.5 cursor-pointer"
+                    >
+                      <span>Create or choose spreadsheet</span>
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -744,7 +824,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                 </button>
 
                 <button
-                  onClick={() => setShowSpreadsheetModal(true)}
+                  onClick={openSpreadsheetModal}
                   className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141B29] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   title="Create or select a different spreadsheet or tab"
                 >
@@ -1352,10 +1432,60 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
               </div>
             ) : (
               <div className="space-y-4">
+                {availableSpreadsheets.length > 0 && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Pick from Your Google Spreadsheets
+                      </label>
+                      <button
+                        type="button"
+                        onClick={loadUserSpreadsheets}
+                        disabled={loadingSpreadsheets}
+                        className="text-[11px] font-semibold text-[#006B3F] dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingSpreadsheets ? 'animate-spin' : ''}`} />
+                        <span>Refresh list</span>
+                      </button>
+                    </div>
+                    <select
+                      value={availableSpreadsheets.some((s) => s.id === existingSheetInput) ? existingSheetInput : ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val) {
+                          setExistingSheetInput(val);
+                          loadSpreadsheetTabs(val);
+                        }
+                      }}
+                      className="w-full text-xs px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    >
+                      <option value="">-- Select a spreadsheet or paste URL/ID below --</option>
+                      {availableSpreadsheets.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                    Google Spreadsheet URL or ID
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Google Spreadsheet URL or ID
+                    </label>
+                    {existingSheetInput.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => loadSpreadsheetTabs(existingSheetInput)}
+                        disabled={loadingTabs}
+                        className="text-[11px] font-semibold text-[#006B3F] dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingTabs ? 'animate-spin' : ''}`} />
+                        <span>{loadingTabs ? 'Loading tabs...' : 'Load worksheet tabs'}</span>
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={existingSheetInput}
@@ -1369,6 +1499,24 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                     Worksheet Tab Name
                   </label>
+                  {availableTabs.length > 0 && (
+                    <select
+                      value={availableTabs.some((t) => t.title === existingTabName) ? existingTabName : '__custom__'}
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom__') {
+                          setExistingTabName(e.target.value);
+                        }
+                      }}
+                      className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 mb-2 focus:outline-none"
+                    >
+                      {availableTabs.map((t) => (
+                        <option key={t.sheetId} value={t.title}>
+                          {t.title}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Enter custom or new tab name</option>
+                    </select>
+                  )}
                   <input
                     type="text"
                     value={existingTabName}
@@ -1377,7 +1525,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Enter the sheet tab name (e.g. "Email Subscribers" or "Sheet1") where subscribers should be synced.
+                    Select an existing tab or enter a new tab name (we will create it automatically if it does not exist).
                   </p>
                 </div>
 

@@ -565,7 +565,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        story.storytellerName.charAt(0).toUpperCase()
+                        (story.storytellerName || 'S').charAt(0).toUpperCase()
                       )}
                     </div>
                     <div className="min-w-0">

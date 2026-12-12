@@ -80,10 +80,11 @@ export function detectBrowserPlatform(): BrowserPlatformInfo {
     };
   }
 
-  const ua = window.navigator.userAgent.toLowerCase();
+  const nav = typeof navigator !== 'undefined' ? navigator : window.navigator;
+  const ua = (nav?.userAgent || '').toLowerCase();
   const isIOS =
     (/iphone|ipad|ipod/.test(ua) ||
-      (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)) &&
+      (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints || 0) > 1)) &&
     !(window as unknown as { MSStream?: unknown }).MSStream;
   const isAndroid = /android/.test(ua);
   const isFirefox = /firefox|fxios/.test(ua);
@@ -155,10 +156,10 @@ function ensureGlobalListeners() {
   } catch {}
 
   // Check Chromium getInstalledRelatedApps API if available
-  const navWithRelated = window.navigator as Navigator & {
+  const navWithRelated = (typeof navigator !== 'undefined' ? navigator : window.navigator) as (Navigator & {
     getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
-  };
-  if (typeof navWithRelated.getInstalledRelatedApps === 'function') {
+  }) | undefined;
+  if (typeof navWithRelated?.getInstalledRelatedApps === 'function') {
     navWithRelated
       .getInstalledRelatedApps()
       .then((apps) => {

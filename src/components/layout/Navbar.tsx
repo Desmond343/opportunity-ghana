@@ -151,11 +151,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                     {currentUser.photoURL ? (
                       <img
                         src={currentUser.photoURL}
-                        alt={currentUser.name}
+                        alt={currentUser.name || currentUser.email || 'User'}
                         className="w-full h-full object-cover rounded-md"
                       />
                     ) : (
-                      currentUser.name.charAt(0).toUpperCase()
+                      (currentUser.name || currentUser.email || 'U').charAt(0).toUpperCase()
                     )}
                   </div>
                   <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />

@@ -34,7 +34,7 @@ export const MONETAG_CONFIG: MonetagConfig = {
   externalWorkerScript: 'https://3nbf4.com/act/files/service-worker.min.js?r=sw',
   // Kept disabled while Google AdSense status is "Getting ready" to prevent
   // policy violations, crawler interference, pop-under flags, or unexpected redirects.
-  enabled: true,
+  enabled: false,
   notes: 'Push Notification / Monetag zone 11987012. Accessible via /sw.js with safe fallback.'
 };
 

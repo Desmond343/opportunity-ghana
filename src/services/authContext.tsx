@@ -54,7 +54,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           !parsed.id.startsWith('user-mock-') &&
           !parsed.email?.includes('example.com')
         ) {
-          return parsed;
+          return {
+            ...parsed,
+            name: parsed.name || parsed.displayName || parsed.fullName || parsed.email?.split('@')[0] || 'Opportunity Seeker',
+            email: parsed.email || ''
+          };
         }
       }
     } catch {
@@ -126,8 +130,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
             if (profile) {
               setCurrentUser({
+                ...fallbackUser,
                 ...profile,
                 id: fbUser.uid,
+                name: profile.name || (profile as unknown as { displayName?: string; fullName?: string }).displayName || (profile as unknown as { fullName?: string }).fullName || fallbackUser.name,
+                email: profile.email || fallbackUser.email,
                 role: verifiedRole
               });
             } else {
@@ -179,6 +186,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return {
           ...prev,
           ...(profile || {}),
+          name: profile?.name || prev.name || activeUser.displayName || activeUser.email?.split('@')[0] || 'Opportunity Seeker',
+          email: profile?.email || prev.email || activeUser.email || '',
           role: verifiedRole
         };
       });
@@ -211,6 +220,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         if (profile) {
           profile.role = verifiedRole;
+          profile.name = profile.name || fbUser.displayName || email.split('@')[0];
+          profile.email = profile.email || fbUser.email || email;
           setCurrentUser(profile);
           return;
         }

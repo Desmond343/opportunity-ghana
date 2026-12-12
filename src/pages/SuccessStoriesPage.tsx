@@ -173,7 +173,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
                         }}
                       />
                     ) : (
-                      story.storytellerName.charAt(0).toUpperCase()
+                      (story.storytellerName || 'S').charAt(0).toUpperCase()
                     )}
                   </div>
                   <div className="min-w-0">
@@ -259,7 +259,7 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    selectedStory.storytellerName.charAt(0).toUpperCase()
+                    (selectedStory.storytellerName || 'S').charAt(0).toUpperCase()
                   )}
                 </div>
                 <div>

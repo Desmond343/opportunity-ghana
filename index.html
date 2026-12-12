@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <script src="https://5gvci.com/act/files/tag.min.js?z=11987072" data-cfasync="false" async></script>
     <!-- Ignore Vite HMR WebSocket connection errors in AI Studio iframe environment (HMR: Disabled) -->
     <script>
       (function() {
@@ -43,8 +42,12 @@
           if (typeof window.WebSocket !== 'undefined') {
             var OrigWS = window.WebSocket;
             window.WebSocket = function(url, protocols) {
-              if (protocols === 'vite-hmr' || (typeof url === 'string' && (url.indexOf(':24678') !== -1 || url.indexOf('token=') !== -1))) {
-                var dummyTarget = document.createElement('div');
+              var isViteHmr =
+                protocols === 'vite-hmr' ||
+                (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1) ||
+                (typeof url === 'string' && (url.indexOf(':24678') !== -1 || url.indexOf('__vite') !== -1));
+              if (isViteHmr) {
+                var dummyTarget = typeof EventTarget !== 'undefined' ? new EventTarget() : document.createElement('div');
                 dummyTarget.close = function() {};
                 dummyTarget.send = function() {};
                 dummyTarget.readyState = 1; // OPEN
@@ -54,7 +57,9 @@
                 dummyTarget.protocol = 'vite-hmr';
                 dummyTarget.url = url;
                 setTimeout(function() {
-                  if (typeof dummyTarget.onopen === 'function') dummyTarget.onopen(new Event('open'));
+                  var openEvent = new Event('open');
+                  if (typeof dummyTarget.onopen === 'function') dummyTarget.onopen(openEvent);
+                  if (typeof dummyTarget.dispatchEvent === 'function') dummyTarget.dispatchEvent(openEvent);
                 }, 0);
                 return dummyTarget;
               }

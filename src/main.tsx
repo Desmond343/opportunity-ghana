@@ -2,10 +2,34 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
-// Register PWA Service Worker for offline caching, installability, and standalone execution
-if ('serviceWorker' in navigator) {
+// Manage PWA Service Worker cleanly:
+// - In Vite dev / AI Studio preview: unregister stale dev SW & purge stale caches so reloads never serve stale HTML or mismatched ?v= ESM chunks.
+// - In production builds: register /sw.js for offline caching, installability, and standalone execution.
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    if (import.meta.env.DEV) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+        .catch(() => {});
+
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((key) => key.includes('opportunity-ghana') || key.includes('workbox'))
+                .map((key) => caches.delete(key))
+            )
+          )
+          .catch(() => {});
+      }
+      return;
+    }
+
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((registration) => {
@@ -31,4 +55,8 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary variant="app">
+    <App />
+  </ErrorBoundary>
+);

@@ -623,7 +623,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            story.storytellerName.charAt(0).toUpperCase()
+                            (story.storytellerName || 'S').charAt(0).toUpperCase()
                           )}
                         </div>
                         <div className="min-w-0">
@@ -1012,7 +1012,7 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    previewStory.storytellerName.charAt(0).toUpperCase()
+                    (previewStory.storytellerName || 'S').charAt(0).toUpperCase()
                   )}
                 </div>
                 <div>

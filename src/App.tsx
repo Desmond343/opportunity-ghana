@@ -44,6 +44,7 @@ import { SavedNotificationBanner } from './components/common/SavedNotificationBa
 import { OpportunityFilters } from './services/opportunitiesService';
 import { ChristmasSnowfall } from './components/seasonal/ChristmasSnowfall';
 import { ChristmasSantaFlight } from './components/seasonal/ChristmasSantaFlight';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 export function AppContent() {
   const { isEditorOrAdmin } = useAuth();
@@ -297,7 +298,11 @@ export function AppContent() {
         />
       )}
 
-      <main className="flex-1 pb-16 md:pb-0">{renderRoute()}</main>
+      <main className="flex-1 pb-16 md:pb-0">
+        <ErrorBoundary variant="route" resetKey={currentPath} onReset={() => navigate('/')}>
+          {renderRoute()}
+        </ErrorBoundary>
+      </main>
 
       {!isAdminRoute && <SavedNotificationBanner onNavigate={navigate} />}
 

@@ -21,6 +21,7 @@ import {
   Award,
   Mail
 } from 'lucide-react';
+import { ErrorBoundary } from '../../components/common/ErrorBoundary';
 
 interface AdminLayoutProps {
   currentPath: string;
@@ -286,7 +287,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
 
         {/* Content Area */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl overflow-y-auto">
-          {children}
+          <ErrorBoundary variant="route" resetKey={currentPath} onReset={() => onNavigate('/admin')}>
+            {children}
+          </ErrorBoundary>
         </main>
       </div>
     </div>

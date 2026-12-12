@@ -1,5 +1,8 @@
+import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  inMemoryPersistence,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
@@ -12,12 +15,28 @@ import {
   User as FirebaseUser,
   Auth
 } from 'firebase/auth';
-import { app, isFirebaseConfigured } from './config';
+import { app, firebaseConfig, isFirebaseConfigured } from './config';
 import { db, sanitizeForFirestore } from './firestoreService';
 import { User, UserRole } from '../../types/database';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 export const auth: Auth | null = (app && isFirebaseConfigured) ? getAuth(app) : null;
+
+// Strictly in-memory cache for the admin's Google Sheets OAuth token (never stored in localStorage/sessionStorage)
+let cachedSheetsAccessToken: string | null = null;
+let cachedSheetsTokenExpiresAt = 0;
+
+function getSecondarySheetsAuth(): Auth | null {
+  if (!isFirebaseConfigured) return null;
+  const APP_NAME = 'opportunity-ghana-sheets-oauth';
+  const existing = getApps().find((a) => a.name === APP_NAME);
+  const secondaryApp: FirebaseApp = existing || initializeApp(firebaseConfig, APP_NAME);
+  try {
+    return initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
+  } catch {
+    return getAuth(secondaryApp);
+  }
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -303,18 +322,64 @@ export const FirebaseAuthService = {
     return null;
   },
 
+  getCachedSheetsAccessToken(): string | null {
+    if (!cachedSheetsAccessToken) return null;
+    if (cachedSheetsTokenExpiresAt > 0 && Date.now() > cachedSheetsTokenExpiresAt) {
+      cachedSheetsAccessToken = null;
+      cachedSheetsTokenExpiresAt = 0;
+      return null;
+    }
+    return cachedSheetsAccessToken;
+  },
+
+  clearCachedSheetsAccessToken(): void {
+    cachedSheetsAccessToken = null;
+    cachedSheetsTokenExpiresAt = 0;
+  },
+
   async requestSheetsAccessToken(): Promise<{ accessToken: string; email: string }> {
-    if (!auth) {
+    const sheetsAuth = getSecondarySheetsAuth() || auth;
+    if (!sheetsAuth) {
       throw new Error('Authentication service is not initialized.');
     }
-    const result = await signInWithPopup(auth, sheetsGoogleProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Google authorization succeeded but no access token was returned.');
+
+    try {
+      const result = await signInWithPopup(sheetsAuth, sheetsGoogleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (!credential?.accessToken) {
+        throw new Error('Google authorization succeeded but no access token was returned.');
+      }
+
+      const email = result.user.email || '';
+      cachedSheetsAccessToken = credential.accessToken;
+      cachedSheetsTokenExpiresAt = Date.now() + 55 * 60 * 1000;
+
+      // Sign out only the isolated secondary instance so the admin's primary CMS session is untouched
+      if (sheetsAuth !== auth) {
+        await fbSignOut(sheetsAuth).catch(() => {});
+      }
+
+      return {
+        accessToken: credential.accessToken,
+        email
+      };
+    } catch (err: any) {
+      if (err?.code === 'auth/unauthorized-domain' || err?.message?.includes('auth/unauthorized-domain')) {
+        const hostname = typeof window !== 'undefined' ? window.location.hostname : 'unknown-domain';
+        const enhanced = new Error(
+          `Domain "${hostname}" is not in Firebase Authorized Domains for project "opportunity-ghana". Add it in Firebase Console -> Authentication -> Settings -> Authorized domains.`
+        );
+        (enhanced as any).code = 'auth/unauthorized-domain';
+        throw enhanced;
+      }
+      if (err?.code === 'auth/popup-blocked') {
+        const enhanced = new Error(
+          'Your browser blocked the Google authorization popup. Please allow popups for this site and click "Connect Google Sheets" again.'
+        );
+        (enhanced as any).code = 'auth/popup-blocked';
+        throw enhanced;
+      }
+      throw err;
     }
-    return {
-      accessToken: credential.accessToken,
-      email: result.user.email || ''
-    };
   }
 };

@@ -1,5 +1,5 @@
-import { Request, Response, NextFunction } from 'express';
-import { adminAuth, adminDb } from './firebaseAdmin.ts';
+import type { Request, Response, NextFunction } from 'express';
+import { adminAuth, adminDb, isInitialized } from './firebaseAdmin.ts';
 import fs from 'fs';
 import path from 'path';
 
@@ -15,16 +15,18 @@ export interface AuthenticatedRequest extends Request {
 
 // Load Firebase Web Config for REST fallback if needed
 let firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
-if (!firebaseApiKey) {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      firebaseApiKey = config.apiKey || '';
-    }
-  } catch (err) {
-    console.warn('Could not read firebase-applet-config.json:', err);
+let firebaseProjectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || 'opportunity-ghana';
+let firebaseDatabaseId = process.env.FIREBASE_DATABASE_ID || '(default)';
+try {
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(configPath)) {
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    if (!firebaseApiKey) firebaseApiKey = config.apiKey || '';
+    if (config.projectId) firebaseProjectId = config.projectId;
+    if (config.firestoreDatabaseId) firebaseDatabaseId = config.firestoreDatabaseId;
   }
+} catch (err) {
+  console.warn('Could not read firebase-applet-config.json:', err);
 }
 
 /**
@@ -76,7 +78,6 @@ export async function verifyUserToken(token: string): Promise<AuthenticatedUser 
         return null;
       }
       // If adminAuth verification failed for other reasons, try REST API fallback below
-      // console.debug('adminAuth.verifyIdToken failed:', e.message);
     }
   }
 
@@ -89,7 +90,7 @@ export async function verifyUserToken(token: string): Promise<AuthenticatedUser 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ idToken: token }),
-          signal: AbortSignal.timeout(1500)
+          signal: AbortSignal.timeout(2500)
         }
       );
       if (resp.ok) {
@@ -111,25 +112,6 @@ export async function verifyUserToken(token: string): Promise<AuthenticatedUser 
     }
   }
 
-  // 3. Fallback: Parse token payload if network lookup failed or offline
-  if (!uid && token.includes('.')) {
-    try {
-      const parts = token.split('.');
-      if (parts.length >= 2) {
-        const payloadStr = Buffer.from(parts[1], 'base64').toString('utf8');
-        const payload = JSON.parse(payloadStr);
-        if (payload && (payload.user_id || payload.sub || payload.uid)) {
-          uid = payload.user_id || payload.sub || payload.uid;
-          email = payload.email || '';
-          if (payload.admin === true || payload.role === 'admin') customClaimsRole = 'admin';
-          else if (payload.editor === true || payload.role === 'editor') customClaimsRole = 'editor';
-        }
-      }
-    } catch (parseErr) {
-      // Ignore token parse failure
-    }
-  }
-
   if (!uid) {
     return null;
   }
@@ -137,7 +119,7 @@ export async function verifyUserToken(token: string): Promise<AuthenticatedUser 
   // 3. Authoritative role check: Check Firestore /users/{uid} document
   let finalRole: AuthenticatedUser['role'] = (customClaimsRole as AuthenticatedUser['role']) || 'user';
 
-  if (adminDb) {
+  if (adminDb && isInitialized) {
     try {
       const userDoc = await adminDb.collection('users').doc(uid).get();
       if (userDoc.exists) {
@@ -145,18 +127,31 @@ export async function verifyUserToken(token: string): Promise<AuthenticatedUser 
         if (data && data.role) {
           finalRole = data.role as AuthenticatedUser['role'];
         }
+      } else if (email) {
+        const emailSnap = await adminDb
+          .collection('users')
+          .where('email', '==', email.toLowerCase())
+          .limit(1)
+          .get();
+        if (!emailSnap.empty) {
+          const data = emailSnap.docs[0].data();
+          if (data && data.role) {
+            finalRole = data.role as AuthenticatedUser['role'];
+          }
+        }
       }
-    } catch (e: any) {
-      // console.warn('Error reading user role from adminDb:', e.message);
+    } catch {
+      // Fall back to Firestore REST check below
     }
   }
 
-  // Fallback check using REST API if adminDb not connected
-  if (finalRole === 'user' && firebaseApiKey) {
+  // Fallback check using REST API if adminDb not connected / uncredentialed
+  if (finalRole === 'user') {
     try {
-      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/opportunity-ghana/databases/(default)/documents/users/${uid}`;
+      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents/users/${encodeURIComponent(uid)}`;
       const docResp = await fetch(firestoreUrl, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(2500)
       });
       if (docResp.ok) {
         const docData = await docResp.json() as any;
@@ -187,6 +182,10 @@ export async function requireAdminOrEditor(
   // Prevent any shared caching of administrative API responses
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Pragma', 'no-cache');
+
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
 
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {

@@ -18,7 +18,7 @@ self.options = {
 
 self.lary = "";
 
-const MONETAG_ENABLED = true;
+const MONETAG_ENABLED = false;
 
 if (MONETAG_ENABLED) {
   try {
@@ -33,7 +33,7 @@ if (MONETAG_ENABLED) {
  * OPPORTUNITY GHANA PWA SERVICE WORKER
  * Offline shell caching, asset stale-while-revalidate, and lifecycle handlers
  * ========================================================================= */
-const CACHE_NAME = 'opportunity-ghana-v2';
+const CACHE_NAME = 'opportunity-ghana-v3';
 const STATIC_ASSETS = [
   '/',
   '/offline.html',
@@ -185,8 +185,9 @@ self.addEventListener('fetch', (event) => {
           .catch(() => {
             if (cachedResponse) return cachedResponse;
             if (request.destination === 'image') {
-              return caches.match('/icon-192.png');
+              return caches.match('/icon-192.png').then((fallback) => fallback || Response.error());
             }
+            return Response.error();
           });
 
         return cachedResponse || fetchPromise;
