@@ -108,11 +108,44 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
     }
 
-    // 9. Alert Preferences: Users manage only their own alerts
+    // 9. Alert Preferences: Users manage only their own alerts; guest signups validated cleanly
+    function isValidAlertPayload(data) {
+      return data.keys().hasAll(['id', 'email', 'categories', 'frequency', 'status', 'active', 'consentGiven', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'email', 'phone', 'whatsappEnabled', 'categories', 'regions',
+          'frequency', 'status', 'active', 'source', 'consentGiven', 'consentTimestamp',
+          'unsubscribeToken', 'unsubscribeUrl', 'lastAlertSentAt', 'lastAlertTitle',
+          'sentOpportunityIds', 'alertsCount', 'unsubscribedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
+        data.categories is list && data.categories.size() <= 20 &&
+        (!data.keys().hasAny(['regions']) || (data.regions is list && data.regions.size() <= 20)) &&
+        data.frequency in ['instant', 'daily', 'weekly'] &&
+        data.status in ['active', 'unsubscribed'] &&
+        data.active is bool &&
+        data.consentGiven is bool &&
+        (!data.keys().hasAny(['source']) || (data.source is string && data.source.size() <= 120)) &&
+        (!data.keys().hasAny(['unsubscribeToken']) || (data.unsubscribeToken is string && data.unsubscribeToken.size() <= 128));
+    }
+
     match /alerts/{alertId} {
       allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdminOrEditor());
-      allow create: if true; // allow guest alert email signups or authenticated users
-      allow update, delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdminOrEditor());
+      allow create: if alertId is string && alertId.size() <= 128 &&
+        isValidAlertPayload(request.resource.data) &&
+        request.resource.data.id == alertId &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.active == true &&
+        request.resource.data.consentGiven == true &&
+        (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == null || (isAuthenticated() && request.resource.data.userId == request.auth.uid));
+      allow update: if isAuthenticated() && isValidAlertPayload(request.resource.data) && (
+        isAdminOrEditor() ||
+        (resource.data.userId == request.auth.uid &&
+         request.resource.data.userId == resource.data.userId &&
+         request.resource.data.createdAt == resource.data.createdAt &&
+         request.resource.data.email == resource.data.email)
+      );
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdminOrEditor());
     }
 
     // 10. Notifications: Users read their own notifications

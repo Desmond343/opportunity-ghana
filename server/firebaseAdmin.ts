@@ -75,11 +75,23 @@ try {
     serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, '\n');
   }
 
-  const projectId = 
+  let appletConfig: Record<string, any> = {};
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      appletConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {};
+    }
+  } catch {}
+
+  const projectId =
     serviceAccount?.project_id ||
     process.env.FIREBASE_PROJECT_ID ||
     process.env.VITE_FIREBASE_PROJECT_ID ||
+    appletConfig.projectId ||
     'opportunity-ghana';
+
+  const firestoreDatabaseId =
+    (process.env.FIREBASE_DATABASE_ID || appletConfig.firestoreDatabaseId || '').trim();
 
   let app: App;
   if (getApps().length === 0) {
@@ -113,7 +125,10 @@ try {
   }
 
   adminAuth = getAuth(app);
-  adminDb = getFirestore(app);
+  adminDb =
+    firestoreDatabaseId && firestoreDatabaseId !== '(default)'
+      ? getFirestore(app, firestoreDatabaseId)
+      : getFirestore(app);
   try {
     adminDb.settings({ ignoreUndefinedProperties: true });
   } catch (e: any) {
@@ -121,7 +136,7 @@ try {
   }
   adminStorage = getStorage(app);
   
-  console.info(`[Opportunity Ghana Backend] Firebase Admin SDK active (projectId: "${projectId}", serviceAccount: ${isInitialized}, authReady: ${Boolean(adminAuth)}, dbReady: ${Boolean(adminDb)})`);
+  console.info(`[Opportunity Ghana Backend] Firebase Admin SDK active (projectId: "${projectId}", databaseId: "${firestoreDatabaseId || '(default)'}", serviceAccount: ${isInitialized}, authReady: ${Boolean(adminAuth)}, dbReady: ${Boolean(adminDb)})`);
 } catch (error) {
   console.error('[Opportunity Ghana Backend] Error initializing Firebase Admin SDK:', error);
 }

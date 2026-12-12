@@ -1,6 +1,15 @@
 import { AlertSubscription, AlertSubscriberMetrics } from '../types/database';
-import { db, isFirebaseConfigured } from './firebase';
-import { collection, doc, setDoc, getDocs, query, where } from 'firebase/firestore';
+import { auth, db, isFirebaseConfigured } from './firebase';
+import {
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  getDocs,
+  query,
+  where,
+  limit as firestoreLimit
+} from 'firebase/firestore';
 import { AuditService } from './auditService';
 import * as XLSX from 'xlsx';
 
@@ -12,6 +21,8 @@ export interface SubscribeParams {
   source?: string;
   userId?: string;
   consentGiven?: boolean;
+  mode?: 'subscribe' | 'preferences_only';
+  reactivate?: boolean;
 }
 
 export interface SubscribeResult {
@@ -20,7 +31,21 @@ export interface SubscribeResult {
   alreadySubscribed?: boolean;
   reactivated?: boolean;
   isNew?: boolean;
+  preferencesOnly?: boolean;
   message: string;
+}
+
+export interface TokenPreferencesSnapshot {
+  maskedEmail: string;
+  categories: string[];
+  regions: string[];
+  frequency: 'instant' | 'daily' | 'weekly';
+  status: 'active' | 'unsubscribed';
+  active: boolean;
+  consentGiven: boolean;
+  consentTimestamp?: string | null;
+  unsubscribedAt?: string | null;
+  updatedAt?: string;
 }
 
 export interface AdminSubscribersResult {
@@ -29,19 +54,172 @@ export interface AdminSubscribersResult {
   total: number;
   page: number;
   totalPages: number;
+  firestoreSynced?: boolean;
   metrics: AlertSubscriberMetrics;
 }
 
 const LOCAL_STORAGE_KEY = 'opp_gh_local_alert_subscriptions';
+const DEFAULT_CATEGORIES = ['Scholarships', 'Jobs', 'Internships', 'Grants', 'Training'];
 
 function normalizeEmail(email: string): string {
   return (email || '').trim().toLowerCase();
 }
 
+function createTimeoutSignal(ms = 15000): { signal?: AbortSignal; cleanup: () => void } {
+  if (typeof AbortController !== 'undefined') {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+  }
+  return { signal: undefined, cleanup: () => {} };
+}
+
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
+  const { signal, cleanup } = createTimeoutSignal(timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: init.signal || signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out while contacting the server. Please check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    cleanup();
+  }
+}
+
+async function getOptionalAuthToken(
+  tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>,
+  forceRefresh = false
+): Promise<string | null> {
+  if (tokenGetter) {
+    try {
+      const tok = await tokenGetter(forceRefresh);
+      if (tok) return tok;
+    } catch {}
+  }
+  try {
+    if (auth?.currentUser) {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    }
+  } catch {}
+  return null;
+}
+
+async function buildCanonicalDocId(email: string): Promise<string> {
+  const normalized = normalizeEmail(email);
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+      const data = new TextEncoder().encode(normalized);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      return `sub_${hex.slice(0, 24)}`;
+    }
+  } catch {}
+  return `sub_${btoa(normalized).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24)}`;
+}
+
+function generateClientUnsubscribeToken(): string {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {}
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`.slice(0, 48);
+}
+
+function isSubscriberActive(sub: Partial<AlertSubscription>): boolean {
+  return sub.status === 'active' && sub.active === true && sub.consentGiven !== false && !sub.unsubscribedAt;
+}
+
+function computeSubscriberMetrics(all: AlertSubscription[]): AlertSubscriberMetrics {
+  const nowMs = Date.now();
+  const thirtyDaysAgo = nowMs - 30 * 24 * 60 * 60 * 1000;
+  const sevenDaysAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
+  const active = all.filter((s) => isSubscriberActive(s)).length;
+  return {
+    total: all.length,
+    active,
+    unsubscribed: all.length - active,
+    newThisMonth: all.filter((s) => s.createdAt && new Date(s.createdAt).getTime() >= thirtyDaysAgo).length,
+    newThisWeek: all.filter((s) => s.createdAt && new Date(s.createdAt).getTime() >= sevenDaysAgo).length
+  };
+}
+
+function applyAdminFiltersAndPagination(
+  list: AlertSubscription[],
+  filters: {
+    search?: string;
+    status?: 'all' | 'active' | 'unsubscribed';
+    category?: string;
+    frequency?: string;
+    sortBy?: 'newest' | 'oldest' | 'email_asc' | 'email_desc';
+    page?: number;
+    limit?: number;
+  }
+) {
+  const metrics = computeSubscriberMetrics(list);
+  let filtered = [...list];
+
+  if (filters.search) {
+    const s = filters.search.trim().toLowerCase();
+    filtered = filtered.filter(
+      (sub) =>
+        (sub.email && sub.email.toLowerCase().includes(s)) ||
+        (sub.phone && sub.phone.includes(s)) ||
+        (sub.source && sub.source.toLowerCase().includes(s))
+    );
+  }
+  if (filters.status === 'active') {
+    filtered = filtered.filter((sub) => isSubscriberActive(sub));
+  } else if (filters.status === 'unsubscribed') {
+    filtered = filtered.filter((sub) => !isSubscriberActive(sub));
+  }
+  if (filters.category && filters.category !== 'all') {
+    const target = filters.category.trim().toLowerCase();
+    filtered = filtered.filter(
+      (sub) =>
+        Array.isArray(sub.categories) &&
+        sub.categories.some((c) => c.toLowerCase() === target || c.toLowerCase().includes(target) || target.includes(c.toLowerCase()))
+    );
+  }
+  if (filters.frequency && filters.frequency !== 'all') {
+    const freq = filters.frequency.trim().toLowerCase();
+    filtered = filtered.filter((sub) => (sub.frequency || 'daily').toLowerCase() === freq);
+  }
+
+  const sortBy = filters.sortBy || 'newest';
+  filtered.sort((a, b) => {
+    if (sortBy === 'oldest') return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+    if (sortBy === 'email_asc') return (a.email || '').localeCompare(b.email || '');
+    if (sortBy === 'email_desc') return (b.email || '').localeCompare(a.email || '');
+    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+  });
+
+  const page = Math.max(1, filters.page || 1);
+  const limit = Math.max(1, filters.limit || 25);
+  const total = filtered.length;
+  const paginated = filtered.slice((page - 1) * limit, page * limit);
+
+  return {
+    subscribers: paginated,
+    total,
+    page,
+    totalPages: Math.ceil(total / limit) || 1,
+    metrics
+  };
+}
+
 export const AlertSubscriptionsService = {
   /**
    * Subscribe an email address to Opportunity Ghana alerts.
-   * Handles duplicate detection, case normalization, consent recording, and reactivation.
+   * Never fakes success on failed persistence; validates input & consent strictly.
    */
   async subscribe(params: SubscribeParams): Promise<SubscribeResult> {
     const normalized = normalizeEmail(params.email);
@@ -50,10 +228,26 @@ export const AlertSubscriptionsService = {
       throw new Error('Please enter a valid email address (e.g. name@domain.com).');
     }
 
+    const mode = params.mode === 'preferences_only' ? 'preferences_only' : 'subscribe';
+    if (mode === 'subscribe' && params.consentGiven === false) {
+      throw new Error('Please confirm your consent to receive Opportunity Ghana email alerts.');
+    }
+
+    if (Array.isArray(params.categories) && params.categories.length === 0) {
+      throw new Error('Please select at least one opportunity category to receive relevant updates.');
+    }
+
+    const token = await getOptionalAuthToken();
+    let apiError: Error | null = null;
+    let shouldTryClientFirestoreFallback = false;
+
     try {
-      const response = await fetch('/api/alerts/subscribe', {
+      const response = await fetchWithTimeout('/api/alerts/subscribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           ...params,
           email: normalized,
@@ -61,108 +255,249 @@ export const AlertSubscriptionsService = {
         })
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.subscriber) {
-          this.cacheLocalSubscriber(data.subscriber);
-          window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
-          return data;
+      const data = await response.json().catch(() => null);
+
+      if (response.ok && data?.success && data?.subscriber) {
+        this.cacheLocalSubscriber(data.subscriber);
+        window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
+        return data;
+      }
+
+      const msg = data?.error || `Subscription failed (HTTP ${response.status}).`;
+      // Do NOT bypass validation or business-rule 4xx rejections
+      if (response.status >= 400 && response.status < 500) {
+        throw new Error(msg);
+      }
+
+      apiError = new Error(msg);
+      shouldTryClientFirestoreFallback = response.status >= 500 || response.status === 503;
+    } catch (err: any) {
+      // Rethrow explicit validation errors directly
+      if (apiError === null && err instanceof Error && !err.message.includes('timed out') && !err.message.includes('Failed to fetch')) {
+        // Check if this error came from the 4xx branch above
+        if (
+          err.message.includes('valid email') ||
+          err.message.includes('consent') ||
+          err.message.includes('category') ||
+          err.message.includes('Subscription failed')
+        ) {
+          throw err;
         }
       }
-    } catch (apiErr) {
-      console.warn('[AlertSubscriptionsService] API subscribe fallback note:', apiErr);
+      apiError = err instanceof Error ? err : new Error('Unable to reach subscription service.');
+      shouldTryClientFirestoreFallback = true;
     }
 
-    // Direct Firestore write fallback if API is unreachable
-    const now = new Date().toISOString();
-    const fallbackId = `sub_${btoa(normalized).replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)}_${Date.now().toString(36)}`;
-    const fallbackRecord: AlertSubscription = {
-      id: fallbackId,
-      userId: params.userId,
-      email: normalized,
-      categories: params.categories && params.categories.length > 0 ? params.categories : ['Scholarships', 'Jobs', 'Internships', 'Grants', 'Training'],
-      regions: params.regions && params.regions.length > 0 ? params.regions : ['All Ghana'],
-      frequency: params.frequency || 'daily',
-      status: 'active',
-      active: true,
-      source: params.source || 'Email Alerts Page',
-      consentGiven: params.consentGiven ?? true,
-      consentTimestamp: now,
-      lastAlertSentAt: null,
-      lastAlertTitle: null,
-      alertsCount: 0,
-      unsubscribedAt: null,
-      createdAt: now,
-      updatedAt: now
-    };
-
-    if (isFirebaseConfigured && db) {
+    // Direct Firestore fallback ONLY if server persistence failed/unavailable AND Firebase Client SDK can write cleanly
+    if (shouldTryClientFirestoreFallback && isFirebaseConfigured && db) {
       try {
-        const alertDoc = doc(db, 'alerts', fallbackId);
-        await setDoc(alertDoc, fallbackRecord, { merge: true });
+        const now = new Date().toISOString();
+        const canonicalId = await buildCanonicalDocId(normalized);
+        const unsubToken = generateClientUnsubscribeToken();
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.opportunityghana.site';
+        const fallbackRecord: AlertSubscription = {
+          id: canonicalId,
+          ...(params.userId ? { userId: params.userId } : {}),
+          email: normalized,
+          categories:
+            params.categories && params.categories.length > 0 ? params.categories : [...DEFAULT_CATEGORIES],
+          regions: params.regions && params.regions.length > 0 ? params.regions : ['All Ghana'],
+          frequency: params.frequency || 'daily',
+          status: 'active',
+          active: true,
+          source: params.source || 'Email Alerts Page',
+          consentGiven: true,
+          consentTimestamp: now,
+          unsubscribeToken: unsubToken,
+          unsubscribeUrl: `${origin}/alerts?action=unsubscribe&token=${encodeURIComponent(unsubToken)}`,
+          lastAlertSentAt: null,
+          lastAlertTitle: null,
+          sentOpportunityIds: [],
+          alertsCount: 0,
+          unsubscribedAt: null,
+          createdAt: now,
+          updatedAt: now
+        };
+
+        await setDoc(doc(db, 'alerts', canonicalId), fallbackRecord);
+        this.cacheLocalSubscriber(fallbackRecord);
+        window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: fallbackRecord }));
+
+        return {
+          success: true,
+          subscriber: fallbackRecord,
+          isNew: true,
+          message: 'Thank you! You are now subscribed to verified opportunity alerts.'
+        };
       } catch (fbErr: any) {
-        console.warn('[AlertSubscriptionsService] Firestore subscription fallback note:', fbErr.message);
+        console.error('[AlertSubscriptionsService] Firestore fallback failed:', fbErr?.message || fbErr);
       }
     }
 
-    this.cacheLocalSubscriber(fallbackRecord);
-    window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: fallbackRecord }));
-
-    return {
-      success: true,
-      subscriber: fallbackRecord,
-      isNew: true,
-      message: 'Thank you! You are now subscribed to verified opportunity alerts.'
-    };
+    throw apiError || new Error('Unable to save your subscription right now. Please try again in a moment.');
   },
 
   /**
-   * Unsubscribe an email from alerts
+   * Fetch subscriber preference snapshot securely by cryptographic token
    */
-  async unsubscribe(email: string): Promise<{ success: boolean; message: string }> {
-    const normalized = normalizeEmail(email);
+  async getPreferencesByToken(token: string): Promise<TokenPreferencesSnapshot> {
+    const cleanToken = (token || '').trim();
+    if (!cleanToken || cleanToken.length < 16) {
+      throw new Error('Invalid preference link.');
+    }
+
+    const response = await fetchWithTimeout(`/api/alerts/preferences?token=${encodeURIComponent(cleanToken)}`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success || !data?.preferences) {
+      throw new Error(data?.error || 'Could not load your alert preferences.');
+    }
+    return data.preferences;
+  },
+
+  /**
+   * Update subscriber preferences by cryptographic token.
+   * Does not reactivate an unsubscribed subscriber unless reactivate=true and consentGiven=true.
+   */
+  async updatePreferences(params: {
+    token: string;
+    categories: string[];
+    regions: string[];
+    frequency: 'instant' | 'daily' | 'weekly';
+    reactivate?: boolean;
+    consentGiven?: boolean;
+  }): Promise<{
+    success: boolean;
+    reactivated: boolean;
+    message: string;
+    preferences: TokenPreferencesSnapshot;
+  }> {
+    if (!params.categories || params.categories.length === 0) {
+      throw new Error('Please select at least one opportunity category.');
+    }
+    if (params.reactivate && params.consentGiven !== true) {
+      throw new Error('Please confirm your consent to reactivate email alerts.');
+    }
+
+    const response = await fetchWithTimeout('/api/alerts/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params)
+    });
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to update your alert preferences.');
+    }
+
+    window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
+    return data;
+  },
+
+  /**
+   * Unsubscribe by email or cryptographic token.
+   * Never fakes success when the server/database operation fails.
+   */
+  async unsubscribe(
+    target: string | { email?: string; token?: string }
+  ): Promise<{ success: boolean; alreadyUnsubscribed?: boolean; message: string }> {
+    const payload: { email?: string; token?: string } =
+      typeof target === 'string'
+        ? { email: normalizeEmail(target) }
+        : {
+            ...(target.email ? { email: normalizeEmail(target.email) } : {}),
+            ...(target.token ? { token: target.token.trim() } : {})
+          };
+
+    if (!payload.token) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!payload.email || !emailRegex.test(payload.email)) {
+        throw new Error('Please enter a valid email address to unsubscribe.');
+      }
+    }
+
+    const authToken = await getOptionalAuthToken();
+    let apiError: Error | null = null;
+    let allowFirestoreFallback = false;
 
     try {
-      const response = await fetch('/api/alerts/unsubscribe', {
+      const response = await fetchWithTimeout('/api/alerts/unsubscribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalized })
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify(payload)
       });
-      if (response.ok) {
-        const data = await response.json();
-        // Update local cache
-        const cached = this.getLocalCachedSubscribers();
-        const found = cached.find((s) => s.email.toLowerCase() === normalized);
-        if (found) {
-          found.status = 'unsubscribed';
-          found.active = false;
-          found.unsubscribedAt = new Date().toISOString();
-          this.cacheLocalSubscriber(found);
+
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.success) {
+        if (payload.email) {
+          const cached = this.getLocalCachedSubscribers();
+          const found = cached.find((s) => s.email.toLowerCase() === payload.email);
+          if (found) {
+            found.status = 'unsubscribed';
+            found.active = false;
+            found.unsubscribedAt = data.unsubscribedAt || new Date().toISOString();
+            this.cacheLocalSubscriber(found);
+          }
         }
         window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
         return data;
       }
-    } catch (err) {
-      console.warn('[AlertSubscriptionsService] API unsubscribe fallback note:', err);
+
+      const msg = data?.error || `Unsubscribe failed (HTTP ${response.status}).`;
+      if (response.status >= 400 && response.status < 500) {
+        throw new Error(msg);
+      }
+
+      apiError = new Error(msg);
+      allowFirestoreFallback = response.status >= 500 || response.status === 503;
+    } catch (err: any) {
+      if (
+        err instanceof Error &&
+        (err.message.includes('No subscription found') ||
+          err.message.includes('invalid') ||
+          err.message.includes('Invalid') ||
+          err.message.includes('valid email') ||
+          err.message.includes('Unsubscribe failed'))
+      ) {
+        throw err;
+      }
+      apiError = err instanceof Error ? err : new Error('Unable to reach unsubscribe service.');
+      allowFirestoreFallback = true;
     }
 
-    // Client/Firestore fallback
-    if (isFirebaseConfigured && db) {
+    // Authenticated Firestore fallback if backend persistence is unavailable
+    if (allowFirestoreFallback && isFirebaseConfigured && db && auth?.currentUser) {
       try {
         const alertsRef = collection(db, 'alerts');
-        const q = query(alertsRef, where('email', '==', normalized));
+        const q = payload.token
+          ? query(alertsRef, where('unsubscribeToken', '==', payload.token))
+          : query(alertsRef, where('email', '==', payload.email!));
         const snap = await getDocs(q);
-        const now = new Date().toISOString();
-        snap.forEach(async (d) => {
-          await setDoc(d.ref, { status: 'unsubscribed', active: false, unsubscribedAt: now, updatedAt: now }, { merge: true });
-        });
-      } catch {}
+        if (!snap.empty) {
+          const now = new Date().toISOString();
+          await Promise.all(
+            snap.docs.map((d) =>
+              setDoc(
+                d.ref,
+                { status: 'unsubscribed', active: false, unsubscribedAt: now, updatedAt: now },
+                { merge: true }
+              )
+            )
+          );
+          window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
+          return {
+            success: true,
+            message: 'You have been successfully unsubscribed from Opportunity Ghana email alerts.'
+          };
+        }
+      } catch (fbErr: any) {
+        console.error('[AlertSubscriptionsService] Firestore unsubscribe fallback failed:', fbErr?.message || fbErr);
+      }
     }
 
-    return {
-      success: true,
-      message: 'You have been successfully unsubscribed from opportunity alerts.'
-    };
+    throw apiError || new Error('Could not process your unsubscribe request right now. Please try again.');
   },
 
   /**
@@ -189,85 +524,96 @@ export const AlertSubscriptionsService = {
     if (filters.page) queryParams.set('page', filters.page.toString());
     if (filters.limit) queryParams.set('limit', filters.limit.toString());
 
-    let token: string | null = null;
-    if (tokenGetter) {
-      try {
-        token = await tokenGetter();
-      } catch {}
-    }
-
+    const token = await getOptionalAuthToken(tokenGetter, false);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    let apiData: AdminSubscribersResult | null = null;
     try {
-      let response = await fetch(`/api/admin/alerts/subscribers?${queryParams.toString()}`, {
+      let response = await fetchWithTimeout(`/api/admin/alerts/subscribers?${queryParams.toString()}`, {
         headers
       });
 
-      // If token expired, force refresh token once and retry
-      if (response.status === 401 && tokenGetter) {
-        try {
-          const freshToken = await tokenGetter(true);
-          if (freshToken) {
-            headers['Authorization'] = `Bearer ${freshToken}`;
-            response = await fetch(`/api/admin/alerts/subscribers?${queryParams.toString()}`, {
-              headers
-            });
-          }
-        } catch {}
+      if (response.status === 401) {
+        const freshToken = await getOptionalAuthToken(tokenGetter, true);
+        if (freshToken) {
+          headers['Authorization'] = `Bearer ${freshToken}`;
+          response = await fetchWithTimeout(`/api/admin/alerts/subscribers?${queryParams.toString()}`, {
+            headers
+          });
+        }
       }
 
       if (response.ok) {
-        const data = await response.json();
-        return data;
+        apiData = await response.json();
+        // If server synced Firestore directly, it is authoritative
+        if (apiData?.firestoreSynced) {
+          return apiData;
+        }
       } else if (response.status === 401 || response.status === 403) {
         const errJson = await response.json().catch(() => ({}));
         throw new Error(errJson.error || `Access restricted (${response.status}): Administrator credentials required.`);
       }
     } catch (err: any) {
-      if (err.message && (err.message.includes('Access restricted') || err.message.includes('Forbidden') || err.message.includes('Administrator credentials'))) {
+      if (
+        err?.message &&
+        (err.message.includes('Access restricted') ||
+          err.message.includes('Forbidden') ||
+          err.message.includes('Administrator credentials'))
+      ) {
         throw err;
       }
       console.warn('[AlertSubscriptionsService] API getAdminSubscribers note:', err);
     }
 
-    // Client/Firestore fallback if server route unavailable
-    const cached = this.getLocalCachedSubscribers();
-    let filtered = [...cached];
+    // If API couldn't reach Firestore (e.g. uncredentialed local Admin SDK) and admin is signed into Firebase Client SDK,
+    // query `alerts` collection directly and merge cleanly with any server records.
+    if (isFirebaseConfigured && db && auth?.currentUser) {
+      try {
+        const snap = await getDocs(query(collection(db, 'alerts'), firestoreLimit(1000)));
+        const mergedByEmail = new Map<string, AlertSubscription>();
 
-    if (filters.search) {
-      const s = filters.search.toLowerCase();
-      filtered = filtered.filter(
-        (sub) => sub.email.toLowerCase().includes(s)
-      );
-    }
-    if (filters.status === 'active') {
-      filtered = filtered.filter((sub) => sub.status === 'active' || sub.active === true);
-    } else if (filters.status === 'unsubscribed') {
-      filtered = filtered.filter((sub) => sub.status === 'unsubscribed' || sub.active === false);
-    }
+        if (apiData?.subscribers) {
+          for (const sub of apiData.subscribers) {
+            if (sub?.email) mergedByEmail.set(normalizeEmail(sub.email), sub);
+          }
+        }
 
-    const page = filters.page || 1;
-    const limit = filters.limit || 25;
-    const total = filtered.length;
-    const paginated = filtered.slice((page - 1) * limit, page * limit);
+        snap.docs.forEach((d) => {
+          const data = { id: d.id, ...(d.data() as any) } as AlertSubscription;
+          if (!data.email) return;
+          const key = normalizeEmail(data.email);
+          const prev = mergedByEmail.get(key);
+          if (!prev) {
+            mergedByEmail.set(key, data);
+          } else {
+            const prevTs = new Date(prev.updatedAt || prev.createdAt || 0).getTime();
+            const curTs = new Date(data.updatedAt || data.createdAt || 0).getTime();
+            if (curTs >= prevTs) mergedByEmail.set(key, { ...prev, ...data });
+          }
+        });
 
-    return {
-      success: true,
-      subscribers: paginated,
-      total,
-      page,
-      totalPages: Math.ceil(total / limit) || 1,
-      metrics: {
-        total: cached.length,
-        active: cached.filter((c) => c.status === 'active' || c.active === true).length,
-        unsubscribed: cached.filter((c) => c.status === 'unsubscribed' || c.active === false).length,
-        newThisMonth: cached.length,
-        newThisWeek: cached.length
+        // If filters were active on apiData, refetching unfiltered all if needed is avoided only when firestore had docs
+        if (!snap.empty || !apiData) {
+          const computed = applyAdminFiltersAndPagination(Array.from(mergedByEmail.values()), filters);
+          return {
+            success: true,
+            firestoreSynced: true,
+            ...computed
+          };
+        }
+      } catch (fbErr) {
+        console.warn('[AlertSubscriptionsService] Client Firestore read note:', fbErr);
       }
-    };
+    }
+
+    if (apiData) {
+      return apiData;
+    }
+
+    throw new Error('Could not load alert subscribers from the server or Firestore.');
   },
 
   /**
@@ -278,15 +624,11 @@ export const AlertSubscriptionsService = {
     status: 'active' | 'unsubscribed',
     tokenGetter?: () => Promise<string | null>
   ): Promise<boolean> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try {
-        token = await tokenGetter();
-      } catch {}
-    }
+    const token = await getOptionalAuthToken(tokenGetter);
+    let lastError: Error | null = null;
 
     try {
-      const response = await fetch(`/api/admin/alerts/subscribers/${encodeURIComponent(id)}/status`, {
+      const response = await fetchWithTimeout(`/api/admin/alerts/subscribers/${encodeURIComponent(id)}/status`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -294,84 +636,102 @@ export const AlertSubscriptionsService = {
         },
         body: JSON.stringify({ status })
       });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.subscriber) {
-          this.cacheLocalSubscriber(data.subscriber);
-          window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
-          return true;
-        }
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.success && data?.subscriber) {
+        this.cacheLocalSubscriber(data.subscriber);
+        window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
+        return true;
       }
-    } catch (err) {
-      console.warn('[AlertSubscriptionsService] API update status note:', err);
+      lastError = new Error(data?.error || `Failed to update status (HTTP ${response.status}).`);
+      if (response.status === 401 || response.status === 403 || response.status === 400) {
+        throw lastError;
+      }
+    } catch (err: any) {
+      if (err === lastError) throw err;
+      lastError = err instanceof Error ? err : new Error('Failed to update subscriber status.');
     }
 
-    // Client fallback
-    const cached = this.getLocalCachedSubscribers();
-    const sub = cached.find((s) => s.id === id || s.email === id);
-    if (sub) {
-      sub.status = status;
-      sub.active = status === 'active';
-      sub.unsubscribedAt = status === 'unsubscribed' ? new Date().toISOString() : null;
-      sub.updatedAt = new Date().toISOString();
-      this.cacheLocalSubscriber(sub);
-      window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: sub }));
-      return true;
+    // Authenticated Admin Firestore fallback
+    if (isFirebaseConfigured && db && auth?.currentUser) {
+      try {
+        const now = new Date().toISOString();
+        const isActive = status === 'active';
+        await setDoc(
+          doc(db, 'alerts', id),
+          {
+            status,
+            active: isActive,
+            unsubscribedAt: isActive ? null : now,
+            updatedAt: now
+          },
+          { merge: true }
+        );
+        window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
+        return true;
+      } catch (fbErr: any) {
+        lastError = new Error(fbErr?.message || 'Failed to update subscriber status in Firestore.');
+      }
     }
-    return false;
+
+    throw lastError || new Error('Failed to update subscriber status.');
   },
 
   /**
-   * Delete subscriber record permanently
+   * Delete subscriber record permanently (Admin explicit delete action)
    */
   async deleteSubscriber(id: string, tokenGetter?: () => Promise<string | null>): Promise<boolean> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try {
-        token = await tokenGetter();
-      } catch {}
-    }
+    const token = await getOptionalAuthToken(tokenGetter);
+    let lastError: Error | null = null;
 
     try {
-      const response = await fetch(`/api/admin/alerts/subscribers/${encodeURIComponent(id)}`, {
+      const response = await fetchWithTimeout(`/api/admin/alerts/subscribers/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         }
       });
-      if (response.ok) {
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.success) {
         this.removeLocalCachedSubscriber(id);
         window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
         return true;
       }
-    } catch (err) {
-      console.warn('[AlertSubscriptionsService] API delete note:', err);
+      lastError = new Error(data?.error || `Failed to delete subscriber (HTTP ${response.status}).`);
+      if (response.status === 401 || response.status === 403) {
+        throw lastError;
+      }
+    } catch (err: any) {
+      if (err === lastError) throw err;
+      lastError = err instanceof Error ? err : new Error('Failed to delete subscriber.');
     }
 
-    this.removeLocalCachedSubscriber(id);
-    window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
-    return true;
+    if (isFirebaseConfigured && db && auth?.currentUser) {
+      try {
+        await deleteDoc(doc(db, 'alerts', id));
+        this.removeLocalCachedSubscriber(id);
+        window.dispatchEvent(new CustomEvent('alert-subscribers-changed'));
+        return true;
+      } catch (fbErr: any) {
+        lastError = new Error(fbErr?.message || 'Failed to delete subscriber from Firestore.');
+      }
+    }
+
+    throw lastError || new Error('Failed to delete subscriber.');
   },
 
   /**
    * Trigger Daily Alert Digest Dispatch to Active Subscribers
    */
   async dispatchDailyDigest(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try {
-        token = await tokenGetter();
-      } catch {}
-    }
-
-    const response = await fetch('/api/admin/alerts/dispatch-daily', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const response = await fetchWithTimeout('/api/admin/alerts/dispatch-daily', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       }
-    });
+    }, 30000);
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
@@ -382,9 +742,7 @@ export const AlertSubscriptionsService = {
   },
 
   /**
-   * Export subscribers to an official Microsoft Excel (.xlsx) spreadsheet.
-   * Runs in the browser using XLSX library for instant downloads, formats columns,
-   * handles dates and preferences, and logs the export event to the audit trail.
+   * Export subscribers to Microsoft Excel (.xlsx)
    */
   exportToExcel(
     subscribers: AlertSubscription[],
@@ -395,57 +753,42 @@ export const AlertSubscriptionsService = {
   ): string {
     const todayStr = new Date().toISOString().split('T')[0];
     const filename = `${filenamePrefix}-${todayStr}.xlsx`;
+    const formatDate = (val?: string | null) =>
+      val
+        ? new Date(val).toLocaleString('en-GB', {
+            year: 'numeric',
+            month: 'short',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        : '';
 
     const rows = subscribers.map((sub, index) => {
       const cats = Array.isArray(sub.categories) && sub.categories.length > 0 ? sub.categories.join(', ') : 'All Categories';
       const regs = Array.isArray(sub.regions) && sub.regions.length > 0 ? sub.regions.join(', ') : 'All Ghana';
-      const createdDate = sub.createdAt
-        ? new Date(sub.createdAt).toLocaleString('en-GB', {
-            year: 'numeric',
-            month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : '';
-      const updatedDate = sub.updatedAt
-        ? new Date(sub.updatedAt).toLocaleString('en-GB', {
-            year: 'numeric',
-            month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : '';
-      const lastAlert = sub.lastAlertSentAt
-        ? new Date(sub.lastAlertSentAt).toLocaleString('en-GB', {
-            year: 'numeric',
-            month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : 'Never';
 
       return {
         'No.': index + 1,
         'Subscriber ID': sub.id || '',
         'Email Address': sub.email,
-        'Status': (sub.status === 'active' || sub.active === true) ? 'Active' : 'Unsubscribed',
+        'Status': isSubscriberActive(sub) ? 'Active' : 'Unsubscribed',
         'Target Categories': cats,
         'Target Regions': regs,
         'Dispatch Frequency': (sub.frequency || 'Daily').toUpperCase(),
         'Subscription Source': sub.source || 'Website',
-        'Date Subscribed': createdDate,
-        'Last Updated': updatedDate,
-        'Last Alert Sent': lastAlert,
-        'Total Alerts Received': sub.alertsCount || 0
+        'Consent Given': sub.consentGiven !== false ? 'Yes' : 'No',
+        'Consent Date': formatDate(sub.consentTimestamp || sub.createdAt),
+        'Date Subscribed': formatDate(sub.createdAt),
+        'Last Updated': formatDate(sub.updatedAt),
+        'Unsubscribed At': formatDate(sub.unsubscribedAt),
+        'Last Alert Sent': sub.lastAlertSentAt ? formatDate(sub.lastAlertSentAt) : 'Never',
+        'Total Alerts Received': sub.alertsCount || 0,
+        'Unsubscribe URL': sub.unsubscribeUrl || ''
       };
     });
 
     const worksheet = XLSX.utils.json_to_sheet(rows);
-
-    // Column widths
     worksheet['!cols'] = [
       { wch: 6 },
       { wch: 28 },
@@ -455,19 +798,20 @@ export const AlertSubscriptionsService = {
       { wch: 22 },
       { wch: 18 },
       { wch: 26 },
+      { wch: 14 },
       { wch: 22 },
       { wch: 22 },
       { wch: 22 },
-      { wch: 20 }
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 20 },
+      { wch: 52 }
     ];
 
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Email Subscribers');
-
-    // Trigger binary download in browser
     XLSX.writeFile(workbook, filename, { bookType: 'xlsx' });
 
-    // Record in Audit Service
     AuditService.record({
       entityType: 'alert_subscribers',
       entityId: 'export_email_subscribers',
@@ -478,9 +822,8 @@ export const AlertSubscriptionsService = {
       details: `Generated and downloaded ${filename} containing ${subscribers.length} subscriber records.`
     });
 
-    // Notify backend for server-side audit logging if token available
-    if (tokenGetter) {
-      tokenGetter().then((tok) => {
+    getOptionalAuthToken(tokenGetter)
+      .then((tok) => {
         if (tok) {
           fetch('/api/admin/alerts/audit-export', {
             method: 'POST',
@@ -488,22 +831,17 @@ export const AlertSubscriptionsService = {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${tok}`
             },
-            body: JSON.stringify({
-              count: subscribers.length,
-              scope,
-              filename
-            })
+            body: JSON.stringify({ count: subscribers.length, scope, filename })
           }).catch(() => {});
         }
-      }).catch(() => {});
-    }
+      })
+      .catch(() => {});
 
     return filename;
   },
 
   /**
-   * Export subscribers to standard Comma-Separated Values (.csv) file.
-   * Cross-platform, utf-8 with BOM for complete compatibility with Microsoft Excel & Google Sheets.
+   * Export subscribers to CSV (.csv)
    */
   exportToCsv(
     subscribers: AlertSubscription[],
@@ -536,7 +874,11 @@ export const AlertSubscriptionsService = {
       'Dispatch Frequency',
       'Subscription Source',
       'Date Subscribed',
-      'Last Updated'
+      'Last Updated',
+      'Unsubscribe URL',
+      'Consent Given',
+      'Consent Timestamp',
+      'Unsubscribed At'
     ];
 
     const escapeCsv = (val: any) => {
@@ -549,16 +891,15 @@ export const AlertSubscriptionsService = {
 
     const rows = subscribers.map((sub, index) => {
       const cats = Array.isArray(sub.categories) ? sub.categories : [];
-      const has = (re: RegExp) => cats.some((c: string) => re.test(c)) ? 'Yes' : 'No';
+      const has = (re: RegExp) => (cats.some((c: string) => re.test(c)) ? 'Yes' : 'No');
       const regs = Array.isArray(sub.regions) && sub.regions.length > 0 ? sub.regions.join('; ') : 'All Ghana';
-      const createdDate = sub.createdAt ? new Date(sub.createdAt).toISOString().replace('T', ' ').substring(0, 19) : '';
-      const updatedDate = sub.updatedAt ? new Date(sub.updatedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
+      const fmtIso = (v?: string | null) => (v ? new Date(v).toISOString().replace('T', ' ').substring(0, 19) : '');
 
       return [
         index + 1,
         sub.id || '',
         sub.email,
-        (sub.status === 'active' || sub.active === true) ? 'Active' : 'Unsubscribed',
+        isSubscriberActive(sub) ? 'Active' : 'Unsubscribed',
         has(/scholarship/i),
         has(/grant/i),
         has(/job/i),
@@ -574,9 +915,15 @@ export const AlertSubscriptionsService = {
         regs,
         (sub.frequency || 'Daily').toUpperCase(),
         sub.source || 'Website',
-        createdDate,
-        updatedDate
-      ].map(escapeCsv).join(',');
+        fmtIso(sub.createdAt),
+        fmtIso(sub.updatedAt),
+        sub.unsubscribeUrl || '',
+        sub.consentGiven !== false ? 'Yes' : 'No',
+        fmtIso(sub.consentTimestamp || sub.createdAt),
+        fmtIso(sub.unsubscribedAt)
+      ]
+        .map(escapeCsv)
+        .join(',');
     });
 
     const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
@@ -590,7 +937,6 @@ export const AlertSubscriptionsService = {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    // Record in Audit Service
     AuditService.record({
       entityType: 'alert_subscribers',
       entityId: 'export_email_subscribers_csv',
@@ -601,8 +947,8 @@ export const AlertSubscriptionsService = {
       details: `Generated and downloaded ${filename} containing ${subscribers.length} subscriber records.`
     });
 
-    if (tokenGetter) {
-      tokenGetter().then((tok) => {
+    getOptionalAuthToken(tokenGetter)
+      .then((tok) => {
         if (tok) {
           fetch('/api/admin/alerts/audit-export', {
             method: 'POST',
@@ -610,15 +956,11 @@ export const AlertSubscriptionsService = {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${tok}`
             },
-            body: JSON.stringify({
-              count: subscribers.length,
-              scope,
-              filename
-            })
+            body: JSON.stringify({ count: subscribers.length, scope, filename })
           }).catch(() => {});
         }
-      }).catch(() => {});
-    }
+      })
+      .catch(() => {});
 
     return filename;
   },
@@ -628,12 +970,8 @@ export const AlertSubscriptionsService = {
   // =========================================================================
 
   async getGoogleSheetsStatus(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/status', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/status', {
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -643,12 +981,8 @@ export const AlertSubscriptionsService = {
   },
 
   async getGoogleSheetsAuthUrl(tokenGetter?: () => Promise<string | null>): Promise<{ success: boolean; authUrl?: string; error?: string; redirectUri?: string }> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/auth-url', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/auth-url', {
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -658,12 +992,8 @@ export const AlertSubscriptionsService = {
   },
 
   async connectGoogleSheetsToken(accessToken: string, email?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/connect-token', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/connect-token', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -675,12 +1005,8 @@ export const AlertSubscriptionsService = {
   },
 
   async saveGoogleSheetsCredentials(clientId: string, clientSecret: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/config', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/config', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -692,12 +1018,8 @@ export const AlertSubscriptionsService = {
   },
 
   async createGoogleSpreadsheet(title?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/create-spreadsheet', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/create-spreadsheet', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -709,12 +1031,8 @@ export const AlertSubscriptionsService = {
   },
 
   async selectGoogleSpreadsheet(spreadsheetId: string, sheetName?: string, tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/select-spreadsheet', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/select-spreadsheet', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -726,12 +1044,8 @@ export const AlertSubscriptionsService = {
   },
 
   async testGoogleSheetsConnection(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/test-connection', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/test-connection', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -742,28 +1056,20 @@ export const AlertSubscriptionsService = {
   },
 
   async syncGoogleSheets(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/sync', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/sync', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       }
-    });
+    }, 30000);
     return res.json();
   },
 
   async disconnectGoogleSheets(tokenGetter?: () => Promise<string | null>): Promise<any> {
-    let token: string | null = null;
-    if (tokenGetter) {
-      try { token = await tokenGetter(); } catch {}
-    }
-
-    const res = await fetch('/api/admin/google-sheets/disconnect', {
+    const token = await getOptionalAuthToken(tokenGetter);
+    const res = await fetchWithTimeout('/api/admin/google-sheets/disconnect', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

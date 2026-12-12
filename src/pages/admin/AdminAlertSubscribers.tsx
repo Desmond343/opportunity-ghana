@@ -366,7 +366,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   // Trigger Daily Digest Dispatch
   const handleDispatchDaily = async () => {
     if (metrics.active === 0) {
-      alert('There are currently no active subscribers to dispatch alerts to.');
+      setActionError('There are currently no active subscribers to dispatch alerts to.');
       return;
     }
     if (!window.confirm(`Trigger Daily Alert Digest to all ${metrics.active} active subscribers now?`)) {
@@ -423,7 +423,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
       }
 
       if (exportList.length === 0) {
-        alert('No subscribers available to export for the selected filter.');
+        setActionError('No subscribers available to export for the selected filter.');
         return;
       }
 
@@ -697,7 +697,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                   {sheetsConfig.sheetName || 'Email Subscribers'}
                 </span>
                 <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-medium">
-                  20 columns formatted
+                  24 columns formatted
                 </span>
               </div>
 
@@ -919,7 +919,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             >
               <option value="all">All Categories</option>
               {OPPORTUNITY_CATEGORIES.map((c) => (
-                <option key={c.id} value={c.name}>
+                <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
@@ -1103,6 +1103,21 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                           />
                           <span>{isActive ? 'Active' : 'Unsubscribed'}</span>
                         </span>
+                        {!isActive && sub.unsubscribedAt && (
+                          <span className="text-[10px] text-slate-400 block mt-1">
+                            Opted out{' '}
+                            {new Date(sub.unsubscribedAt).toLocaleDateString('en-GB', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric'
+                            })}
+                          </span>
+                        )}
+                        {isActive && sub.consentGiven !== false && (
+                          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 block mt-1">
+                            Consent recorded
+                          </span>
+                        )}
                       </td>
 
                       {/* Subscription Date */}
@@ -1127,6 +1142,15 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                               })
                             : ''}
                         </span>
+                        {sub.updatedAt && sub.updatedAt !== sub.createdAt && (
+                          <span className="text-[10px] text-slate-400 block pl-5 mt-0.5">
+                            Updated{' '}
+                            {new Date(sub.updatedAt).toLocaleDateString('en-GB', {
+                              day: '2-digit',
+                              month: 'short'
+                            })}
+                          </span>
+                        )}
                       </td>
 
                       {/* Alert Preferences */}

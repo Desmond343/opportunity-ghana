@@ -157,15 +157,20 @@
         "frequency": { "type": "string" },
         "status": { "type": "string", "enum": ["active", "unsubscribed"] },
         "active": { "type": "boolean" },
-        "source": { "type": "string" },
-        "lastAlertSentAt": { "type": "string" },
-        "lastAlertTitle": { "type": "string" },
+        "source": { "type": "string", "maxLength": 120 },
+        "consentGiven": { "type": "boolean" },
+        "consentTimestamp": { "type": "string", "maxLength": 64 },
+        "unsubscribeToken": { "type": "string", "maxLength": 128 },
+        "unsubscribeUrl": { "type": "string", "maxLength": 512 },
+        "sentOpportunityIds": { "type": "array" },
+        "lastAlertSentAt": { "type": "string", "maxLength": 64 },
+        "lastAlertTitle": { "type": "string", "maxLength": 300 },
         "alertsCount": { "type": "number" },
-        "unsubscribedAt": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "unsubscribedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "email"]
+      "required": ["id", "email", "status", "active"]
     },
     "success_stories": {
       "title": "SuccessStory",

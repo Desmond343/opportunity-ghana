@@ -432,9 +432,12 @@ export interface AlertSubscription {
   active: boolean;
   source?: string;
   consentGiven?: boolean;
-  consentTimestamp?: string;
+  consentTimestamp?: string | null;
+  unsubscribeToken?: string;
+  unsubscribeUrl?: string;
   lastAlertSentAt?: string | null;
   lastAlertTitle?: string | null;
+  sentOpportunityIds?: string[];
   alertsCount?: number;
   unsubscribedAt?: string | null;
   createdAt: string;

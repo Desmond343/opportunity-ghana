@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import heroTrainingImage from '../assets/images/ghana_internship_training_1793142343043.jpg';
 import { Opportunity, Resource, SuccessStory, Skill } from '../types/database';
 import { OpportunitiesService } from '../services/opportunitiesService';
@@ -6,6 +6,7 @@ import { ResourcesService } from '../services/resourcesService';
 import { SkillsService } from '../services/skillsService';
 import { SuccessStoriesService } from '../services/successStoriesService';
 import { AlertSubscriptionsService } from '../services/alertSubscriptionsService';
+import { useAuth } from '../services/authContext';
 import { OpportunityCategorySection } from '../components/home/OpportunityCategorySection';
 import { TailoredJourneysCarousel } from '../components/home/TailoredJourneysCarousel';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
@@ -49,12 +50,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [searchLocation, setSearchLocation] = useState('All Regions');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  // Newsletter email state
+  const { currentUser } = useAuth();
   const [alertEmail, setAlertEmail] = useState('');
   const [alertSuccess, setAlertSuccess] = useState(false);
   const [alertSuccessMessage, setAlertSuccessMessage] = useState('');
   const [alertErrorMessage, setAlertErrorMessage] = useState('');
   const [alertLoading, setAlertLoading] = useState(false);
+  const alertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -116,23 +124,32 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   const handleAlertSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (alertLoading) return;
+
     const cleanEmail = alertEmail.trim();
-    if (!cleanEmail) return;
+    if (!cleanEmail) {
+      setAlertErrorMessage('Please enter a valid email address.');
+      return;
+    }
 
     setAlertLoading(true);
     setAlertErrorMessage('');
+    if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
+
     try {
       const res = await AlertSubscriptionsService.subscribe({
         email: cleanEmail,
         source: 'Homepage Daily Alerts',
-        frequency: 'daily'
+        frequency: 'daily',
+        userId: currentUser?.id,
+        consentGiven: true
       });
       setAlertSuccess(true);
       setAlertSuccessMessage(res.message || '✓ Thank you! You will receive verified opportunity alerts directly.');
       setAlertEmail('');
-      setTimeout(() => setAlertSuccess(false), 6000);
+      alertTimerRef.current = setTimeout(() => setAlertSuccess(false), 6000);
     } catch (err: any) {
-      setAlertErrorMessage(err.message || 'Failed to register alert email. Please try again.');
+      setAlertErrorMessage(err?.message || 'Failed to register alert email. Please try again.');
     } finally {
       setAlertLoading(false);
     }
@@ -717,7 +734,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     disabled={alertLoading}
                     placeholder="Enter your email for free alerts"
                     value={alertEmail}
-                    onChange={(e) => setAlertEmail(e.target.value)}
+                    onChange={(e) => {
+                      setAlertEmail(e.target.value);
+                      if (alertErrorMessage) setAlertErrorMessage('');
+                    }}
                     className="flex-1 px-4 py-3 rounded-xl bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
                   />
                   <button

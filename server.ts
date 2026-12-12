@@ -7,6 +7,17 @@ import net from 'node:net';
 import multer from 'multer';
 import { adminDb, adminAuth, isInitialized } from './server/firebaseAdmin.ts';
 import { verifyUserToken } from './server/authMiddleware.ts';
+import {
+  alertsStore,
+  AlertHttpError,
+  normalizeAlertEmail,
+  categoryMatchesFilter,
+  isSubscriberActive,
+  resolveAppBaseUrl,
+  buildUnsubscribeUrl,
+  maskEmailAddress,
+  sanitizeSubscriberForPersistence
+} from './server/alertsStore.ts';
 import { extractSourceContent } from './server/aiExtraction.ts';
 import { executeScholarshipResearch, recheckScholarshipDeadlines } from './server/scholarshipResearch.ts';
 import { executeCompetitionResearch, recheckCompetitionDeadlines } from './server/competitionResearch.ts';
@@ -1446,37 +1457,26 @@ app.delete('/api/admin/success-stories/:id', verifyAdminAuth, async (req, res) =
 // =========================================================================
 // DAILY ALERT EMAIL SUBSCRIBERS PERSISTENCE & ADMIN ENDPOINTS
 // =========================================================================
-const ALERT_SUBSCRIBERS_FILE = path.resolve(process.cwd(), 'data', 'alert_subscribers.json');
+const serverAlertSubscribersMap = alertsStore.getMap();
 
-function normalizeAlertEmail(email: string): string {
-  return (email || '').trim().toLowerCase();
+function persistServerAlertSubscribers() {
+  return alertsStore.persistToDisk();
 }
 
-function loadServerAlertSubscribers(): Map<string, any> {
-  const map = new Map<string, any>();
-  try {
-    if (!fs.existsSync(path.dirname(ALERT_SUBSCRIBERS_FILE))) {
-      fs.mkdirSync(path.dirname(ALERT_SUBSCRIBERS_FILE), { recursive: true });
-    }
-    if (fs.existsSync(ALERT_SUBSCRIBERS_FILE)) {
-      const raw = fs.readFileSync(ALERT_SUBSCRIBERS_FILE, 'utf8');
-      const list = JSON.parse(raw);
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (item && item.email) {
-            const key = normalizeAlertEmail(item.email);
-            map.set(key, item);
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Error loading alert subscribers from disk:', err);
+function extractBearerToken(req: express.Request): string | undefined {
+  const authHeader = (req.headers.authorization || req.headers['authorization']) as string | undefined;
+  if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+    const t = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (t) return t;
   }
-  return map;
+  return undefined;
 }
 
-const serverAlertSubscribersMap = loadServerAlertSubscribers();
+function getRequestBaseUrl(req: express.Request): string {
+  const host = (req.headers['x-forwarded-host'] as string) || req.get('host');
+  const proto = (req.headers['x-forwarded-proto'] as string) || (req.secure ? 'https' : undefined);
+  return resolveAppBaseUrl(host, proto);
+}
 
 // Purge legacy Activepieces integration configuration from Firestore if present
 if (adminDb && isInitialized) {
@@ -1485,219 +1485,268 @@ if (adminDb && isInitialized) {
   } catch {}
 }
 
-function persistServerAlertSubscribers() {
-  try {
-    if (!fs.existsSync(path.dirname(ALERT_SUBSCRIBERS_FILE))) {
-      fs.mkdirSync(path.dirname(ALERT_SUBSCRIBERS_FILE), { recursive: true });
-    }
-    const list = Array.from(serverAlertSubscribersMap.values());
-    fs.writeFileSync(ALERT_SUBSCRIBERS_FILE, JSON.stringify(list, null, 2), 'utf8');
-  } catch (err) {
-    console.warn('Error saving alert subscribers to disk:', err);
-  }
-}
-
-// 1. PUBLIC: Subscribe email for daily alerts (with duplicate prevention & reactivation)
+// 1. PUBLIC: Subscribe email for daily alerts (with duplicate prevention, consent & token generation)
 app.post('/api/alerts/subscribe', async (req, res) => {
   try {
-    const { email, phone, whatsappEnabled, categories, regions, frequency, source, userId, consentGiven } = req.body || {};
+    const body = req.body || {};
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
 
-    if (!email || typeof email !== 'string') {
-      return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+    const result = await alertsStore.subscribeOrUpdate(
+      {
+        email: body.email,
+        phone: body.phone,
+        whatsappEnabled: body.whatsappEnabled,
+        categories: body.categories,
+        regions: body.regions,
+        frequency: body.frequency,
+        source: body.source,
+        userId: body.userId,
+        consentGiven: body.consentGiven,
+        mode: body.mode,
+        reactivate: body.reactivate
+      },
+      { authToken, baseUrl }
+    );
+
+    if (!result.persistence.durable) {
+      return res.status(503).json({
+        success: false,
+        code: 'persistence_unavailable',
+        error: 'Unable to persist your subscription to the database right now. Please try again in a moment.',
+        persistence: result.persistence
+      });
     }
 
-    const normalized = normalizeAlertEmail(email);
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(normalized)) {
-      return res.status(400).json({ success: false, error: 'Please enter a valid email address (e.g. name@domain.com).' });
-    }
-
-    const now = new Date().toISOString();
-    const existing = serverAlertSubscribersMap.get(normalized);
-
-    // Build categories list
-    const finalCategories = Array.isArray(categories) && categories.length > 0
-      ? categories
-      : (existing?.categories?.length ? existing.categories : ['Scholarships', 'Jobs', 'Internships', 'Grants', 'Training']);
-
-    const finalRegions = Array.isArray(regions) && regions.length > 0
-      ? regions
-      : (existing?.regions?.length ? existing.regions : ['All Ghana']);
-
-    const finalFrequency = frequency || existing?.frequency || 'daily';
-    const finalSource = source || existing?.source || 'Homepage Daily Alerts';
-
-    let subscriberRecord: any;
-    let wasReactivated = false;
-    let alreadySubscribed = false;
-
-    if (existing) {
-      const wasActive = existing.status === 'active' && existing.active === true;
-      wasReactivated = !wasActive;
-      alreadySubscribed = wasActive;
-
-      subscriberRecord = {
-        ...existing,
-        email: normalized,
-        userId: userId || existing.userId || undefined,
-        phone: phone !== undefined ? phone : existing.phone,
-        whatsappEnabled: whatsappEnabled !== undefined ? Boolean(whatsappEnabled) : existing.whatsappEnabled,
-        categories: finalCategories,
-        regions: finalRegions,
-        frequency: finalFrequency,
-        source: finalSource,
-        status: 'active',
-        active: true,
-        consentGiven: consentGiven !== undefined ? Boolean(consentGiven) : (existing.consentGiven ?? true),
-        consentTimestamp: existing.consentTimestamp || now,
-        unsubscribedAt: null,
-        updatedAt: now
-      };
-    } else {
-      const id = `sub_${Buffer.from(normalized).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24)}_${Date.now().toString(36)}`;
-      subscriberRecord = {
-        id,
-        userId: userId || undefined,
-        email: normalized,
-        phone: phone || '',
-        whatsappEnabled: Boolean(whatsappEnabled),
-        categories: finalCategories,
-        regions: finalRegions,
-        frequency: finalFrequency,
-        status: 'active',
-        active: true,
-        source: finalSource,
-        consentGiven: consentGiven !== undefined ? Boolean(consentGiven) : true,
-        consentTimestamp: now,
-        lastAlertSentAt: null,
-        lastAlertTitle: null,
-        alertsCount: 0,
-        unsubscribedAt: null,
-        createdAt: now,
-        updatedAt: now
-      };
-    }
-
-    // Persist locally
-    serverAlertSubscribersMap.set(normalized, subscriberRecord);
-    persistServerAlertSubscribers();
-
-    // Persist to Firestore if available
-    if (adminDb && isInitialized) {
-      try {
-        await adminDb.collection('alerts').doc(subscriberRecord.id).set(subscriberRecord, { merge: true });
-      } catch (err: any) {
-        console.warn('Firestore admin save alert notice:', err.message);
-      }
-    }
-
-    // Auto-sync to connected Google Sheets
-    autoSyncSubscriberToGoogleSheet(subscriberRecord).catch(() => {});
-
-    let message = 'Thank you! You are now subscribed to verified daily opportunity alerts.';
-    if (alreadySubscribed) {
-      message = 'Your alert preferences have been successfully updated. You are already an active subscriber.';
-    } else if (wasReactivated) {
-      message = 'Welcome back! Your alert subscription has been reactivated.';
+    // Auto-sync to connected Google Sheets (await safely if connected so serverless doesn't drop it)
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber).catch(() => {});
     }
 
     return res.json({
       success: true,
-      subscriber: subscriberRecord,
-      alreadySubscribed,
-      reactivated: wasReactivated,
-      isNew: !existing,
-      message
+      subscriber: result.subscriber,
+      alreadySubscribed: result.alreadySubscribed,
+      reactivated: result.reactivated,
+      isNew: result.isNew,
+      preferencesOnly: result.preferencesOnly,
+      persistence: result.persistence,
+      message: result.message
     });
   } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
     console.error('Error subscribing email to alerts:', err);
     return res.status(500).json({ success: false, error: 'Failed to save alert subscription. Please try again.' });
   }
 });
 
-// 2. PUBLIC: Unsubscribe from daily alerts
+// 1b. PUBLIC: Look up subscriber preferences via cryptographic unsubscribeToken (never exposes PII or raw DB IDs)
+app.get('/api/alerts/preferences', async (req, res) => {
+  try {
+    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    if (!token || token.length < 16) {
+      return res.status(400).json({ success: false, error: 'A valid preference token is required.' });
+    }
+    const baseUrl = getRequestBaseUrl(req);
+    const sub = await alertsStore.findByToken(token, extractBearerToken(req), baseUrl);
+    if (!sub) {
+      return res.status(404).json({ success: false, error: 'Preference link is invalid or expired.' });
+    }
+
+    return res.json({
+      success: true,
+      preferences: {
+        maskedEmail: maskEmailAddress(sub.email),
+        categories: sub.categories,
+        regions: sub.regions,
+        frequency: sub.frequency,
+        status: sub.status,
+        active: sub.active,
+        consentGiven: sub.consentGiven,
+        consentTimestamp: sub.consentTimestamp,
+        unsubscribedAt: sub.unsubscribedAt,
+        updatedAt: sub.updatedAt
+      }
+    });
+  } catch (err: any) {
+    console.error('Error fetching alert preferences by token:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load alert preferences.' });
+  }
+});
+
+// 1c. PUBLIC: Update subscriber preferences via cryptographic token (never silently reactivates unsubscribed users)
+app.post('/api/alerts/preferences', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    if (!token || token.length < 16) {
+      return res.status(400).json({ success: false, error: 'A valid preference token is required.' });
+    }
+
+    const result = await alertsStore.updatePreferencesByToken(
+      {
+        token,
+        categories: body.categories,
+        regions: body.regions,
+        frequency: body.frequency,
+        reactivate: body.reactivate,
+        consentGiven: body.consentGiven
+      },
+      { authToken: extractBearerToken(req), baseUrl: getRequestBaseUrl(req) }
+    );
+
+    if (!result.persistence.durable) {
+      return res.status(503).json({
+        success: false,
+        code: 'persistence_unavailable',
+        error: 'Unable to save updated preferences to the database right now. Please try again.'
+      });
+    }
+
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      reactivated: result.reactivated,
+      message: result.message,
+      preferences: {
+        maskedEmail: maskEmailAddress(result.subscriber.email),
+        categories: result.subscriber.categories,
+        regions: result.subscriber.regions,
+        frequency: result.subscriber.frequency,
+        status: result.subscriber.status,
+        active: result.subscriber.active,
+        unsubscribedAt: result.subscriber.unsubscribedAt,
+        updatedAt: result.subscriber.updatedAt
+      }
+    });
+  } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
+    console.error('Error updating alert preferences:', err);
+    return res.status(500).json({ success: false, error: 'Failed to update alert preferences.' });
+  }
+});
+
+// 2. PUBLIC: Unsubscribe from daily alerts (supports token from email links, RFC 8058 one-click POST, and page email form)
 app.post('/api/alerts/unsubscribe', async (req, res) => {
   try {
-    const { email, id } = req.body || {};
-    let targetKey: string | null = null;
+    const body = req.body || {};
+    const token =
+      (typeof body.token === 'string' && body.token.trim()) ||
+      (typeof req.query.token === 'string' && req.query.token.trim()) ||
+      undefined;
+    const email = typeof body.email === 'string' ? body.email : undefined;
 
-    if (email && typeof email === 'string') {
-      targetKey = normalizeAlertEmail(email);
-    } else if (id && typeof id === 'string') {
-      for (const [key, sub] of serverAlertSubscribersMap.entries()) {
-        if (sub.id === id) {
-          targetKey = key;
-          break;
-        }
-      }
+    const result = await alertsStore.unsubscribe(
+      { token, email },
+      { authToken: extractBearerToken(req), baseUrl: getRequestBaseUrl(req) }
+    );
+
+    if (!result.persistence.durable) {
+      return res.status(503).json({
+        success: false,
+        code: 'persistence_unavailable',
+        error: 'Unable to update your unsubscribe status in the database right now. Please try again.'
+      });
     }
 
-    if (!targetKey || !serverAlertSubscribersMap.has(targetKey)) {
-      return res.status(404).json({ error: 'Subscription not found.' });
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber).catch(() => {});
     }
 
-    const sub = serverAlertSubscribersMap.get(targetKey)!;
-    const now = new Date().toISOString();
-    const updated = {
-      ...sub,
-      status: 'unsubscribed',
-      active: false,
-      unsubscribedAt: now,
-      updatedAt: now
-    };
-
-    serverAlertSubscribersMap.set(targetKey, updated);
-    persistServerAlertSubscribers();
-
-    if (adminDb && isInitialized) {
-      try {
-        await adminDb.collection('alerts').doc(updated.id).set(updated, { merge: true });
-      } catch (err: any) {
-        console.warn('Firestore admin unsubscribe notice:', err.message);
-      }
-    }
-
-    // Auto-sync to connected Google Sheets
-    autoSyncSubscriberToGoogleSheet(updated).catch(() => {});
-
-    return res.json({ success: true, message: 'You have been successfully unsubscribed from daily alerts.' });
+    return res.json({
+      success: true,
+      alreadyUnsubscribed: result.alreadyUnsubscribed,
+      status: result.subscriber.status,
+      active: result.subscriber.active,
+      unsubscribedAt: result.subscriber.unsubscribedAt,
+      persistence: result.persistence,
+      message: result.message
+    });
   } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
     console.error('Error unsubscribing:', err);
-    return res.status(500).json({ error: 'Failed to process unsubscribe request.' });
+    return res.status(500).json({ success: false, error: 'Failed to process unsubscribe request.' });
+  }
+});
+
+// 2b. PUBLIC: Direct GET one-click unsubscribe link handler (strictly token-authenticated)
+app.get('/api/alerts/unsubscribe', async (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  const wantsJson =
+    req.query.format === 'json' ||
+    (req.headers.accept && req.headers.accept.includes('application/json') && !req.headers.accept.includes('text/html'));
+
+  if (!token) {
+    if (wantsJson) {
+      return res.status(400).json({ success: false, error: 'A valid unsubscribe token is required.' });
+    }
+    return res.redirect('/alerts');
+  }
+
+  try {
+    const result = await alertsStore.unsubscribe(
+      { token },
+      { authToken: extractBearerToken(req), baseUrl: getRequestBaseUrl(req) }
+    );
+
+    if (!result.persistence.durable) {
+      if (wantsJson) {
+        return res.status(503).json({ success: false, error: 'Database unavailable while processing unsubscribe.' });
+      }
+      return res.redirect(`/alerts?action=unsubscribe&token=${encodeURIComponent(token)}`);
+    }
+
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber).catch(() => {});
+    }
+
+    if (wantsJson) {
+      return res.json({
+        success: true,
+        alreadyUnsubscribed: result.alreadyUnsubscribed,
+        status: result.subscriber.status,
+        active: result.subscriber.active,
+        unsubscribedAt: result.subscriber.unsubscribedAt,
+        message: result.message
+      });
+    }
+
+    return res.redirect(`/alerts?action=unsubscribe&token=${encodeURIComponent(token)}&unsubscribed=1`);
+  } catch (err: any) {
+    if (wantsJson) {
+      const status = err instanceof AlertHttpError ? err.status : 500;
+      return res.status(status).json({ success: false, error: err.message || 'Unsubscribe failed.' });
+    }
+    return res.redirect(`/alerts?action=unsubscribe&token=${encodeURIComponent(token)}`);
   }
 });
 
 // 3. ADMIN: Get Daily Alert Subscribers with search, filter, sort & pagination
 app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
   try {
-    // Sync with Firestore collection if initialized
-    if (adminDb && isInitialized) {
-      try {
-        const snap = await adminDb.collection('alerts').get();
-        snap.docs.forEach((d: any) => {
-          const data = d.data();
-          if (data && data.email) {
-            const key = normalizeAlertEmail(data.email);
-            if (!serverAlertSubscribersMap.has(key)) {
-              serverAlertSubscribersMap.set(key, { id: d.id, ...data });
-            }
-          }
-        });
-      } catch (err: any) {
-        console.warn('Firestore read alerts notice:', err.message);
-      }
-    }
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+    const hydration = await alertsStore.hydrateFromFirestore(authToken, baseUrl);
 
-    let all = Array.from(serverAlertSubscribersMap.values());
+    let all = alertsStore.getAllCached().map((s) => sanitizeSubscriberForPersistence(s, baseUrl));
 
-    // Compute overall statistics
+    // Compute overall statistics from authoritative records
     const nowMs = Date.now();
     const thirtyDaysAgo = nowMs - 30 * 24 * 60 * 60 * 1000;
     const sevenDaysAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
 
     const total = all.length;
-    const active = all.filter((s) => s.status === 'active' || s.active === true).length;
-    const unsubscribed = all.filter((s) => s.status === 'unsubscribed' || s.active === false).length;
+    const active = all.filter((s) => isSubscriberActive(s)).length;
+    const unsubscribed = total - active;
     const newThisMonth = all.filter((s) => new Date(s.createdAt).getTime() >= thirtyDaysAgo).length;
     const newThisWeek = all.filter((s) => new Date(s.createdAt).getTime() >= sevenDaysAgo).length;
 
@@ -1714,16 +1763,14 @@ app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
 
     const statusFilter = (req.query.status as string) || 'all';
     if (statusFilter === 'active') {
-      all = all.filter((s) => s.status === 'active' || s.active === true);
+      all = all.filter((s) => isSubscriberActive(s));
     } else if (statusFilter === 'unsubscribed') {
-      all = all.filter((s) => s.status === 'unsubscribed' || s.active === false);
+      all = all.filter((s) => !isSubscriberActive(s));
     }
 
     const categoryFilter = (req.query.category as string) || 'all';
     if (categoryFilter && categoryFilter !== 'all') {
-      all = all.filter(
-        (s) => Array.isArray(s.categories) && s.categories.some((c: string) => c.toLowerCase() === categoryFilter.toLowerCase())
-      );
+      all = all.filter((s) => categoryMatchesFilter(s.categories, categoryFilter));
     }
 
     const frequencyFilter = (req.query.frequency as string) || 'all';
@@ -1743,13 +1790,12 @@ app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
       if (sortBy === 'email_desc') {
         return (b.email || '').localeCompare(a.email || '');
       }
-      // default: newest
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
 
     // Pagination
     const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
-    const limit = Math.max(1, Math.min(200, parseInt((req.query.limit as string) || '25', 10)));
+    const limit = Math.max(1, Math.min(2000, parseInt((req.query.limit as string) || '25', 10)));
     const filteredTotal = all.length;
     const totalPages = Math.ceil(filteredTotal / limit) || 1;
     const paginated = all.slice((page - 1) * limit, page * limit);
@@ -1760,6 +1806,7 @@ app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
       total: filteredTotal,
       page,
       totalPages,
+      firestoreSynced: hydration.synced,
       metrics: {
         total,
         active,
@@ -1778,53 +1825,32 @@ app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
 app.post('/api/admin/alerts/subscribers/:id/status', verifyAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status } = req.body || {};
 
     if (!['active', 'unsubscribed'].includes(status)) {
       return res.status(400).json({ error: "Status must be 'active' or 'unsubscribed'." });
     }
 
-    let foundKey: string | null = null;
-    let targetSub: any = null;
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+    const result = await alertsStore.setSubscriberStatusAdmin(id, status, { authToken, baseUrl });
 
-    for (const [key, sub] of serverAlertSubscribersMap.entries()) {
-      if (sub.id === id || sub.email === id) {
-        foundKey = key;
-        targetSub = sub;
-        break;
-      }
+    if (!result.persistence.durable) {
+      return res.status(503).json({
+        success: false,
+        error: 'Unable to persist subscriber status change to database.'
+      });
     }
 
-    if (!targetSub || !foundKey) {
-      return res.status(404).json({ error: 'Subscriber not found.' });
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber).catch(() => {});
     }
 
-    const now = new Date().toISOString();
-    const isNowActive = status === 'active';
-    const updated = {
-      ...targetSub,
-      status,
-      active: isNowActive,
-      unsubscribedAt: isNowActive ? null : (targetSub.unsubscribedAt || now),
-      updatedAt: now
-    };
-
-    serverAlertSubscribersMap.set(foundKey, updated);
-    persistServerAlertSubscribers();
-
-    if (adminDb && isInitialized) {
-      try {
-        await adminDb.collection('alerts').doc(updated.id).set(updated, { merge: true });
-      } catch (err: any) {
-        console.warn('Firestore update alert status notice:', err.message);
-      }
-    }
-
-    // Auto-sync to connected Google Sheets
-    autoSyncSubscriberToGoogleSheet(updated).catch(() => {});
-
-    return res.json({ success: true, subscriber: updated });
+    return res.json({ success: true, subscriber: result.subscriber, persistence: result.persistence });
   } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, error: err.message });
+    }
     console.error('Error updating subscriber status:', err);
     return res.status(500).json({ error: 'Failed to update subscriber status' });
   }
@@ -1834,29 +1860,8 @@ app.post('/api/admin/alerts/subscribers/:id/status', verifyAdminAuth, async (req
 app.delete('/api/admin/alerts/subscribers/:id', verifyAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    let foundKey: string | null = null;
-
-    for (const [key, sub] of serverAlertSubscribersMap.entries()) {
-      if (sub.id === id || sub.email === id) {
-        foundKey = key;
-        break;
-      }
-    }
-
-    if (foundKey) {
-      serverAlertSubscribersMap.delete(foundKey);
-      persistServerAlertSubscribers();
-    }
-
-    if (adminDb && isInitialized) {
-      try {
-        await adminDb.collection('alerts').doc(id).delete();
-      } catch (err: any) {
-        console.warn('Firestore delete alert notice:', err.message);
-      }
-    }
-
-    return res.json({ success: true, id });
+    const result = await alertsStore.deleteSubscriberAdmin(id, { authToken: extractBearerToken(req) });
+    return res.json({ success: true, id: result.id });
   } catch (err: any) {
     console.error('Error deleting subscriber:', err);
     return res.status(500).json({ error: 'Failed to delete subscriber' });
@@ -1866,10 +1871,13 @@ app.delete('/api/admin/alerts/subscribers/:id', verifyAdminAuth, async (req, res
 // 6. ADMIN: Export Daily Alert Subscribers to Real Excel (.xlsx) or CSV (.csv)
 app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
   try {
-    let all = Array.from(serverAlertSubscribersMap.values());
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+    await alertsStore.hydrateFromFirestore(authToken, baseUrl);
+
+    let all = alertsStore.getAllCached().map((s) => sanitizeSubscriberForPersistence(s, baseUrl));
     const format = ((req.query.format as string) || 'xlsx').toLowerCase();
 
-    // Apply any query filters if specified (scope: 'filtered' vs 'all')
     const scope = (req.query.scope as string) || 'filtered';
     if (scope === 'filtered') {
       const search = ((req.query.search as string) || '').trim().toLowerCase();
@@ -1883,16 +1891,14 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
 
       const statusFilter = (req.query.status as string) || 'all';
       if (statusFilter === 'active') {
-        all = all.filter((s) => s.status === 'active' || s.active === true);
+        all = all.filter((s) => isSubscriberActive(s));
       } else if (statusFilter === 'unsubscribed') {
-        all = all.filter((s) => s.status === 'unsubscribed' || s.active === false);
+        all = all.filter((s) => !isSubscriberActive(s));
       }
 
       const categoryFilter = (req.query.category as string) || 'all';
       if (categoryFilter && categoryFilter !== 'all') {
-        all = all.filter(
-          (s) => Array.isArray(s.categories) && s.categories.some((c: string) => c.toLowerCase() === categoryFilter.toLowerCase())
-        );
+        all = all.filter((s) => categoryMatchesFilter(s.categories, categoryFilter));
       }
 
       const frequencyFilter = (req.query.frequency as string) || 'all';
@@ -1901,11 +1907,9 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
       }
     }
 
-    // Sort newest first
     all.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
     const todayStr = new Date().toISOString().split('T')[0];
 
-    // If CSV format requested
     if (format === 'csv') {
       const headers = [
         'No.',
@@ -1928,7 +1932,11 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
         'Dispatch Frequency',
         'Subscription Source',
         'Date Subscribed',
-        'Last Updated'
+        'Last Updated',
+        'Unsubscribe URL',
+        'Consent Given',
+        'Consent Timestamp',
+        'Unsubscribed At'
       ];
 
       const escapeCsv = (val: any) => {
@@ -1941,16 +1949,18 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
 
       const rows = all.map((s, index) => {
         const cats = s.categories || [];
-        const has = (re: RegExp) => cats.some((c: string) => re.test(c)) ? 'Yes' : 'No';
+        const has = (re: RegExp) => (cats.some((c: string) => re.test(c)) ? 'Yes' : 'No');
         const regs = Array.isArray(s.regions) && s.regions.length > 0 ? s.regions.join('; ') : 'All Ghana';
         const createdDate = s.createdAt ? new Date(s.createdAt).toISOString().replace('T', ' ').substring(0, 19) : '';
         const updatedDate = s.updatedAt ? new Date(s.updatedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
+        const consentDate = s.consentTimestamp ? new Date(s.consentTimestamp).toISOString().replace('T', ' ').substring(0, 19) : '';
+        const unsubDate = s.unsubscribedAt ? new Date(s.unsubscribedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
 
         return [
           index + 1,
           s.id,
           s.email,
-          (s.status === 'active' || s.active === true) ? 'Active' : 'Unsubscribed',
+          isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
           has(/scholarship/i),
           has(/grant/i),
           has(/job/i),
@@ -1967,8 +1977,14 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
           (s.frequency || 'Daily').toUpperCase(),
           s.source || 'Homepage Daily Alerts',
           createdDate,
-          updatedDate
-        ].map(escapeCsv).join(',');
+          updatedDate,
+          s.unsubscribeUrl || buildUnsubscribeUrl(baseUrl, s.unsubscribeToken),
+          s.consentGiven !== false ? 'Yes' : 'No',
+          consentDate,
+          unsubDate
+        ]
+          .map(escapeCsv)
+          .join(',');
       });
 
       const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
@@ -1979,45 +1995,51 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
       return res.send(csvContent);
     }
 
-    // Default: Excel (.xlsx) format
     const rows = all.map((s, index) => {
       const cats = Array.isArray(s.categories) && s.categories.length > 0 ? s.categories.join(', ') : 'All Categories';
       const regs = Array.isArray(s.regions) && s.regions.length > 0 ? s.regions.join(', ') : 'All Ghana';
       const createdDate = s.createdAt ? new Date(s.createdAt).toISOString().replace('T', ' ').substring(0, 19) : '';
       const updatedDate = s.updatedAt ? new Date(s.updatedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
       const lastAlert = s.lastAlertSentAt ? new Date(s.lastAlertSentAt).toISOString().replace('T', ' ').substring(0, 19) : 'Never';
+      const consentDate = s.consentTimestamp ? new Date(s.consentTimestamp).toISOString().replace('T', ' ').substring(0, 19) : '';
+      const unsubDate = s.unsubscribedAt ? new Date(s.unsubscribedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
 
       return {
         'No.': index + 1,
         'Subscriber ID': s.id || '',
         'Email Address': s.email || '',
-        'Status': (s.status === 'active' || s.active === true) ? 'Active' : 'Unsubscribed',
+        'Status': isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
         'Target Categories': cats,
         'Target Regions': regs,
         'Dispatch Frequency': (s.frequency || 'Daily').toUpperCase(),
         'Subscription Source': s.source || 'Homepage Daily Alerts',
+        'Consent Given': s.consentGiven !== false ? 'Yes' : 'No',
+        'Consent Date': consentDate,
         'Date Subscribed': createdDate,
         'Last Updated': updatedDate,
+        'Unsubscribed At': unsubDate,
         'Last Alert Sent': lastAlert,
         'Total Alerts Received': s.alertsCount || 0
       };
     });
 
     const worksheet = XLSX.utils.json_to_sheet(rows);
-
     worksheet['!cols'] = [
-      { wch: 6 },  // No.
-      { wch: 28 }, // Subscriber ID
-      { wch: 34 }, // Email Address
-      { wch: 14 }, // Status
-      { wch: 38 }, // Target Categories
-      { wch: 22 }, // Target Regions
-      { wch: 18 }, // Dispatch Frequency
-      { wch: 26 }, // Subscription Source
-      { wch: 22 }, // Date Subscribed
-      { wch: 22 }, // Last Updated
-      { wch: 22 }, // Last Alert Sent
-      { wch: 20 }  // Total Alerts
+      { wch: 6 },
+      { wch: 28 },
+      { wch: 34 },
+      { wch: 14 },
+      { wch: 38 },
+      { wch: 22 },
+      { wch: 18 },
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 20 }
     ];
 
     const workbook = XLSX.utils.book_new();
@@ -2035,56 +2057,59 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
   }
 });
 
-// 7. ADMIN: Dispatch Daily Alert Digest to Active Subscribers
+// 7. ADMIN: Dispatch Daily Alert Digest to Active Subscribers (Preference & Deduplication Aware)
 app.post('/api/admin/alerts/dispatch-daily', verifyAdminAuth, async (req, res) => {
   try {
-    const activeSubscribers = Array.from(serverAlertSubscribersMap.values()).filter(
-      (s) => s.status === 'active' || s.active === true
-    );
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
 
-    if (activeSubscribers.length === 0) {
+    // Combine server published opps and verified initial dataset
+    const combinedOppsMap = new Map<string, any>();
+    for (const opp of ALL_VERIFIED_INITIAL) {
+      if (opp && opp.id) combinedOppsMap.set(opp.id, opp);
+    }
+    for (const opp of serverPublishedOppsMap.values()) {
+      if (opp && opp.id) combinedOppsMap.set(opp.id, opp);
+    }
+
+    const result = await alertsStore.dispatchDailyAlerts(Array.from(combinedOppsMap.values()), {
+      authToken,
+      baseUrl
+    });
+
+    if (result.sentCount === 0 && result.failedCount === 0) {
       return res.json({
         success: true,
         sentCount: 0,
-        message: 'No active subscribers to dispatch alerts to.'
+        skippedNoMatchCount: result.skippedNoMatchCount,
+        excludedUnsubscribedCount: result.excludedUnsubscribedCount,
+        message:
+          result.skippedNoMatchCount > 0
+            ? 'All matching opportunities have already been sent to active subscribers.'
+            : 'No active subscribers to dispatch alerts to.'
       });
     }
 
-    // Find top open/recent opportunities to include in digest
-    const recentOpps = Array.from(serverPublishedOppsMap.values())
-      .filter((o) => o.status === 'published')
-      .slice(0, 5);
-
-    const fallbackTitle = ALL_VERIFIED_INITIAL[0]?.title || 'MTN Ghana Bright Scholarship 2026';
-    const topTitle = recentOpps.length > 0 ? recentOpps[0].title : fallbackTitle;
-    const now = new Date().toISOString();
-
-    let updatedCount = 0;
-    for (const sub of activeSubscribers) {
-      const key = normalizeAlertEmail(sub.email);
-      const updated = {
-        ...sub,
-        lastAlertSentAt: now,
-        lastAlertTitle: topTitle,
-        alertsCount: (sub.alertsCount || 0) + 1,
-        updatedAt: now
-      };
-      serverAlertSubscribersMap.set(key, updated);
-      updatedCount++;
-
-      if (adminDb && isInitialized) {
-        adminDb.collection('alerts').doc(updated.id).set(updated, { merge: true }).catch(() => {});
+    if (googleSheetsConfigState.isConnected && googleSheetsConfigState.spreadsheetId) {
+      for (const d of result.dispatches) {
+        if (d.status === 'sent' || d.status === 'queued') {
+          const sub = serverAlertSubscribersMap.get(normalizeAlertEmail(d.email));
+          if (sub) {
+            await autoSyncSubscriberToGoogleSheet(sub).catch(() => {});
+          }
+        }
       }
     }
 
-    persistServerAlertSubscribers();
-
     return res.json({
-      success: true,
-      sentCount: updatedCount,
-      timestamp: now,
-      leadOpportunity: topTitle,
-      message: `Daily alert digest successfully queued & recorded for ${updatedCount} active subscriber${updatedCount === 1 ? '' : 's'}.`
+      success: result.failedCount === 0 || result.sentCount > 0,
+      sentCount: result.sentCount,
+      failedCount: result.failedCount,
+      skippedNoMatchCount: result.skippedNoMatchCount,
+      excludedUnsubscribedCount: result.excludedUnsubscribedCount,
+      timestamp: result.timestamp,
+      leadOpportunity: result.leadOpportunity,
+      message: `Daily alert digest processed for ${result.sentCount} active subscriber${result.sentCount === 1 ? '' : 's'}${result.failedCount > 0 ? ` (${result.failedCount} failed)` : ''}.`
     });
   } catch (err: any) {
     console.error('Error dispatching daily alerts:', err);
@@ -2296,13 +2321,43 @@ async function getOrRefreshGoogleAccessToken(): Promise<string> {
   throw new Error('Google authorization token expired. Please click "Connect Google Sheets" to reconnect.');
 }
 
-function formatSubscriberSheetRow(sub: any): string[] {
+const GOOGLE_SHEETS_HEADERS = [
+  'Subscriber ID',
+  'Email Address',
+  'Subscription Status',
+  'Scholarships',
+  'Grants & Funding',
+  'Jobs',
+  'Internships',
+  'Courses & Training',
+  'Fellowships',
+  'Admissions & Institutions',
+  'Competitions',
+  'Entrepreneurship',
+  'Graduate Programmes',
+  'Government Programmes',
+  'Skills Preferences',
+  'Location Preferences',
+  'Dispatch Frequency',
+  'Subscription Source',
+  'Date Subscribed',
+  'Last Updated',
+  'Unsubscribe URL',
+  'Consent Given',
+  'Consent Timestamp',
+  'Unsubscribed At'
+];
+
+function formatSubscriberSheetRow(rawSub: any, baseUrl = resolveAppBaseUrl()): string[] {
+  const sub = sanitizeSubscriberForPersistence(rawSub, baseUrl);
   const cats = Array.isArray(sub.categories) ? sub.categories : [];
   const has = (re: RegExp) => (cats.some((c: string) => re.test(c)) ? 'Yes' : 'No');
   const regs = Array.isArray(sub.regions) && sub.regions.length > 0 ? sub.regions.join('; ') : 'All Ghana';
   const createdDate = sub.createdAt ? new Date(sub.createdAt).toISOString().replace('T', ' ').substring(0, 19) : '';
   const updatedDate = sub.updatedAt ? new Date(sub.updatedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
-  const statusLabel = sub.status === 'active' || sub.active === true ? 'Active' : 'Unsubscribed';
+  const consentDate = sub.consentTimestamp ? new Date(sub.consentTimestamp).toISOString().replace('T', ' ').substring(0, 19) : '';
+  const unsubDate = sub.unsubscribedAt ? new Date(sub.unsubscribedAt).toISOString().replace('T', ' ').substring(0, 19) : '';
+  const statusLabel = isSubscriberActive(sub) ? 'Active' : 'Unsubscribed';
 
   return [
     sub.id || '',
@@ -2324,7 +2379,11 @@ function formatSubscriberSheetRow(sub: any): string[] {
     (sub.frequency || 'Daily').toUpperCase(),
     sub.source || 'Website',
     createdDate,
-    updatedDate
+    updatedDate,
+    sub.unsubscribeUrl || buildUnsubscribeUrl(baseUrl, sub.unsubscribeToken),
+    sub.consentGiven !== false ? 'Yes' : 'No',
+    consentDate,
+    unsubDate
   ];
 }
 
@@ -2366,7 +2425,7 @@ async function autoSyncSubscriberToGoogleSheet(sub: any): Promise<void> {
     if (targetRowIndex > 0) {
       // In-place update to prevent duplicates
       await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A${targetRowIndex}:T${targetRowIndex}?valueInputOption=USER_ENTERED`,
+        `https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A${targetRowIndex}:X${targetRowIndex}?valueInputOption=USER_ENTERED`,
         {
           method: 'PUT',
           headers: {
@@ -2374,7 +2433,7 @@ async function autoSyncSubscriberToGoogleSheet(sub: any): Promise<void> {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            range: `${sheetName}!A${targetRowIndex}:T${targetRowIndex}`,
+            range: `${sheetName}!A${targetRowIndex}:X${targetRowIndex}`,
             majorDimension: 'ROWS',
             values: [rowValues]
           })
@@ -2384,7 +2443,7 @@ async function autoSyncSubscriberToGoogleSheet(sub: any): Promise<void> {
     } else {
       // Append new row
       await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:T:append?valueInputOption=USER_ENTERED`,
+        `https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:X:append?valueInputOption=USER_ENTERED`,
         {
           method: 'POST',
           headers: {
@@ -2392,7 +2451,7 @@ async function autoSyncSubscriberToGoogleSheet(sub: any): Promise<void> {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            range: `${sheetName}!A:T`,
+            range: `${sheetName}!A:X`,
             majorDimension: 'ROWS',
             values: [rowValues]
           })
@@ -2694,38 +2753,17 @@ app.post('/api/admin/google-sheets/create-spreadsheet', verifyAdminAuth, async (
     const sheetTitle = 'Email Subscribers';
     const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
 
-    // 2. Set Header Row with all opportunity categories & subscriber fields
-    const headers = [
-      'Subscriber ID',
-      'Email Address',
-      'Subscription Status',
-      'Scholarships',
-      'Grants & Funding',
-      'Jobs',
-      'Internships',
-      'Courses & Training',
-      'Fellowships',
-      'Admissions & Institutions',
-      'Competitions',
-      'Entrepreneurship',
-      'Graduate Programmes',
-      'Government Programmes',
-      'Skills Preferences',
-      'Location Preferences',
-      'Dispatch Frequency',
-      'Subscription Source',
-      'Date Subscribed',
-      'Last Updated'
-    ];
+    // 2. Set Header Row with all opportunity categories, consent & tokenized unsubscribe URL
+    const headers = GOOGLE_SHEETS_HEADERS;
 
-    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:T1?valueInputOption=USER_ENTERED`, {
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:X1?valueInputOption=USER_ENTERED`, {
       method: 'PUT',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        range: `${sheetTitle}!A1:T1`,
+        range: `${sheetTitle}!A1:X1`,
         majorDimension: 'ROWS',
         values: [headers]
       })
@@ -2769,7 +2807,7 @@ app.post('/api/admin/google-sheets/create-spreadsheet', verifyAdminAuth, async (
                   sheetId,
                   dimension: 'COLUMNS',
                   startIndex: 0,
-                  endIndex: 20
+                  endIndex: 24
                 }
               }
             }
@@ -2938,10 +2976,13 @@ app.post('/api/admin/google-sheets/sync', verifyAdminAuth, async (req, res) => {
     }
 
     const sheetName = cfg.sheetName || 'Email Subscribers';
-    const subscribers = Array.from(serverAlertSubscribersMap.values());
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+    await alertsStore.hydrateFromFirestore(authToken, baseUrl);
+    const subscribers = alertsStore.getAllCached().map((s) => sanitizeSubscriberForPersistence(s, baseUrl));
 
     // 1. Fetch current rows from destination worksheet
-    const getResp = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:T`, {
+    const getResp = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:X`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
 
@@ -2951,48 +2992,30 @@ app.post('/api/admin/google-sheets/sync', verifyAdminAuth, async (req, res) => {
       existingRows = sheetData.values || [];
     }
 
-    const headers = [
-      'Subscriber ID',
-      'Email Address',
-      'Subscription Status',
-      'Scholarships',
-      'Grants & Funding',
-      'Jobs',
-      'Internships',
-      'Courses & Training',
-      'Fellowships',
-      'Admissions & Institutions',
-      'Competitions',
-      'Entrepreneurship',
-      'Graduate Programmes',
-      'Government Programmes',
-      'Skills Preferences',
-      'Location Preferences',
-      'Dispatch Frequency',
-      'Subscription Source',
-      'Date Subscribed',
-      'Last Updated'
-    ];
+    const headers = GOOGLE_SHEETS_HEADERS;
 
-    // If worksheet is empty or missing headers, insert headers row at A1
-    if (existingRows.length === 0) {
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1:T1?valueInputOption=USER_ENTERED`, {
+    // If worksheet is empty or missing headers/new columns, update header row A1:X1
+    if (existingRows.length === 0 || (existingRows[0] && existingRows[0].length < headers.length)) {
+      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1:X1?valueInputOption=USER_ENTERED`, {
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          range: `${sheetName}!A1:T1`,
+          range: `${sheetName}!A1:X1`,
           majorDimension: 'ROWS',
           values: [headers]
         })
       });
-      existingRows = [headers];
+      if (existingRows.length === 0) {
+        existingRows = [headers];
+      } else {
+        existingRows[0] = headers;
+      }
     }
 
     // Map existing rows by email (column B / index 1) and by Subscriber ID (column A / index 0)
-    // 1-indexed for Google Sheets row numbers: row 1 is headers, data starts at row 2
     const existingRowIndexByEmail = new Map<string, number>();
     const existingRowIndexById = new Map<string, number>();
 
@@ -3015,25 +3038,21 @@ app.post('/api/admin/google-sheets/sync', verifyAdminAuth, async (req, res) => {
     for (const sub of subscribers) {
       const emailKey = normalizeAlertEmail(sub.email);
       const targetRowNum = existingRowIndexByEmail.get(emailKey) || existingRowIndexById.get(sub.id);
-      const rowValues = formatSubscriberSheetRow(sub);
+      const rowValues = formatSubscriberSheetRow(sub, baseUrl);
 
       if (targetRowNum) {
-        // Update existing row in place without creating duplicates
         batchUpdates.push({
-          range: `${sheetName}!A${targetRowNum}:T${targetRowNum}`,
+          range: `${sheetName}!A${targetRowNum}:X${targetRowNum}`,
           values: [rowValues]
         });
         updatedCount++;
       } else {
-        // Append as new row
         rowsToAppend.push(rowValues);
         addedCount++;
       }
     }
 
-    // Execute Batch Updates for existing rows
     if (batchUpdates.length > 0) {
-      // Chunk batch updates to max 200 per call for API safety
       const chunkSize = 200;
       for (let i = 0; i < batchUpdates.length; i += chunkSize) {
         const chunk = batchUpdates.slice(i, i + chunkSize);
@@ -3051,16 +3070,15 @@ app.post('/api/admin/google-sheets/sync', verifyAdminAuth, async (req, res) => {
       }
     }
 
-    // Append new subscriber rows
     if (rowsToAppend.length > 0) {
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:T:append?valueInputOption=USER_ENTERED`, {
+      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.spreadsheetId}/values/${encodeURIComponent(sheetName)}!A:X:append?valueInputOption=USER_ENTERED`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          range: `${sheetName}!A:T`,
+          range: `${sheetName}!A:X`,
           majorDimension: 'ROWS',
           values: rowsToAppend
         })

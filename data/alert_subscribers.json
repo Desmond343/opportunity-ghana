@@ -18,12 +18,12 @@
     "status": "active",
     "active": true,
     "source": "Homepage Daily Alerts",
+    "consentGiven": true,
+    "consentTimestamp": "2026-10-07T17:45:27.278Z",
+    "unsubscribeToken": "511ff01541c406060170860f67b3048480f300f1abc71952",
+    "unsubscribeUrl": "https://www.opportunityghana.site/alerts?action=unsubscribe&token=511ff01541c406060170860f67b3048480f300f1abc71952",
     "lastAlertSentAt": "2026-10-15T01:53:53.635Z",
     "lastAlertTitle": "Technical Advisor: Governance for Inclusive Development (GOVID)",
-    "alertsCount": 9,
-    "unsubscribedAt": null,
-    "createdAt": "2026-10-07T17:45:27.278Z",
-    "updatedAt": "2026-10-15T01:53:53.635Z",
     "sentOpportunityIds": [
       "opp-chevening-uk-2027",
       "opp-commonwealth-masters-2027",
@@ -65,7 +65,11 @@
       "job-farmerline-senior-data-engineer",
       "job-newmont-it-analyst-ahafo",
       "job-paystack-devrel-ghana-remote"
-    ]
+    ],
+    "alertsCount": 9,
+    "unsubscribedAt": null,
+    "createdAt": "2026-10-07T17:45:27.278Z",
+    "updatedAt": "2026-10-15T01:53:53.635Z"
   },
   {
     "id": "sub_ZWZ1YS5tZW5zYWhAdWcuZWR1_muyeemmf",
@@ -83,12 +87,12 @@
     "status": "active",
     "active": true,
     "source": "Homepage Daily Alerts",
+    "consentGiven": true,
+    "consentTimestamp": "2026-10-07T17:45:27.303Z",
+    "unsubscribeToken": "7ed2e80482e3ddb646b10447e0f2310ca094ba1ef4ed8074",
+    "unsubscribeUrl": "https://www.opportunityghana.site/alerts?action=unsubscribe&token=7ed2e80482e3ddb646b10447e0f2310ca094ba1ef4ed8074",
     "lastAlertSentAt": "2026-10-15T01:53:53.635Z",
     "lastAlertTitle": "Technical Advisor: Governance for Inclusive Development (GOVID)",
-    "alertsCount": 9,
-    "unsubscribedAt": null,
-    "createdAt": "2026-10-07T17:45:27.303Z",
-    "updatedAt": "2026-10-15T01:53:53.635Z",
     "sentOpportunityIds": [
       "opp-chevening-uk-2027",
       "opp-commonwealth-masters-2027",
@@ -130,7 +134,11 @@
       "job-farmerline-senior-data-engineer",
       "job-newmont-it-analyst-ahafo",
       "job-paystack-devrel-ghana-remote"
-    ]
+    ],
+    "alertsCount": 9,
+    "unsubscribedAt": null,
+    "createdAt": "2026-10-07T17:45:27.303Z",
+    "updatedAt": "2026-10-15T01:53:53.635Z"
   },
   {
     "id": "sub_a3dhbWUuYm9hdGVuZ0BrbnVz_muyeemmj",
@@ -148,12 +156,12 @@
     "status": "active",
     "active": true,
     "source": "Homepage Daily Alerts",
+    "consentGiven": true,
+    "consentTimestamp": "2026-10-07T17:45:27.307Z",
+    "unsubscribeToken": "d3b9058e68f436c3b5b7477e6b5ec84bc56d9b0617083f25",
+    "unsubscribeUrl": "https://www.opportunityghana.site/alerts?action=unsubscribe&token=d3b9058e68f436c3b5b7477e6b5ec84bc56d9b0617083f25",
     "lastAlertSentAt": "2026-10-15T01:53:53.635Z",
     "lastAlertTitle": "Government of Ireland Postgraduate Scholarship Programme 2027/2028",
-    "alertsCount": 9,
-    "unsubscribedAt": null,
-    "createdAt": "2026-10-07T17:45:27.307Z",
-    "updatedAt": "2026-10-15T01:53:53.635Z",
     "sentOpportunityIds": [
       "intern-afdb-session1-2027",
       "intern-google-swe-accra",
@@ -186,7 +194,11 @@
       "opp-government-of-ireland-postgrad-2027",
       "opp-swiss-government-excellence-2027",
       "opp-edinburgh-mastercard-foundation-2027"
-    ]
+    ],
+    "alertsCount": 9,
+    "unsubscribedAt": null,
+    "createdAt": "2026-10-07T17:45:27.307Z",
+    "updatedAt": "2026-10-15T01:53:53.635Z"
   },
   {
     "id": "sub_dGVzdEBvcHBvcnR1bml0eWdo_mv2qe9sm",
@@ -207,12 +219,12 @@
     "status": "active",
     "active": true,
     "source": "Homepage Daily Alerts",
+    "consentGiven": true,
+    "consentTimestamp": "2026-10-10T18:32:10.774Z",
+    "unsubscribeToken": "58f0e0a033b3c6e6e4185ec5dc91e1e33ef31848babe9558",
+    "unsubscribeUrl": "https://www.opportunityghana.site/alerts?action=unsubscribe&token=58f0e0a033b3c6e6e4185ec5dc91e1e33ef31848babe9558",
     "lastAlertSentAt": "2026-10-15T01:53:53.635Z",
     "lastAlertTitle": "Technical Advisor: Governance for Inclusive Development (GOVID)",
-    "alertsCount": 8,
-    "unsubscribedAt": null,
-    "createdAt": "2026-10-10T18:32:10.774Z",
-    "updatedAt": "2026-10-15T01:53:53.635Z",
     "sentOpportunityIds": [
       "opp-chevening-uk-2027",
       "opp-commonwealth-masters-2027",
@@ -254,6 +266,10 @@
       "job-farmerline-senior-data-engineer",
       "job-newmont-it-analyst-ahafo",
       "job-paystack-devrel-ghana-remote"
-    ]
+    ],
+    "alertsCount": 8,
+    "unsubscribedAt": null,
+    "createdAt": "2026-10-10T18:32:10.774Z",
+    "updatedAt": "2026-10-15T01:53:53.635Z"
   }
 ]
