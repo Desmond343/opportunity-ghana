@@ -12,8 +12,15 @@ export interface ServerAlertSubscriber {
   categories: string[];
   regions: string[];
   frequency: 'instant' | 'daily' | 'weekly';
-  status: 'active' | 'unsubscribed';
+  status: 'pending_verification' | 'active' | 'unsubscribed';
   active: boolean;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
+  verificationTokenHash?: string | null;
+  verificationTokenExpiresAt?: string | null;
+  verificationSentAt?: string | null;
+  verificationSendCount?: number;
+  verificationWindowStartedAt?: string | null;
   source: string;
   consentGiven: boolean;
   consentTimestamp: string | null;
@@ -50,6 +57,29 @@ export class AlertHttpError extends Error {
 const DEFAULT_CATEGORIES = ['Scholarships', 'Jobs', 'Internships', 'Grants', 'Training'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IS_VERCEL = Boolean(process.env.VERCEL);
+
+export const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
+export const VERIFICATION_RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+export const VERIFICATION_MAX_SENDS_PER_WINDOW = 5;
+
+export const VERIFICATION_MESSAGES = {
+  sent: 'A verification email has been sent. Please check your inbox to complete registration.',
+  verified: 'Your email address has been successfully verified.',
+  expired: 'This verification link has expired. Request a new verification email.',
+  alreadyVerified: 'This email address is already verified.',
+  invalid: 'This verification link is invalid or has already been used. Request a new verification email.',
+  rateLimited: 'Please wait a moment before requesting another verification email.'
+} as const;
+
+export interface VerificationEmailPayload {
+  to: string;
+  subject: string;
+  verificationUrl: string;
+  expiresAt: string;
+  html: string;
+  text: string;
+}
 
 const CATEGORY_ALIAS_GROUPS: Record<string, string[]> = {
   scholarships: ['scholarships', 'scholarship'],
@@ -99,6 +129,31 @@ export function generateUnsubscribeToken(): string {
   return crypto.randomBytes(24).toString('hex');
 }
 
+export function generateVerificationToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function hashVerificationToken(rawToken: string): string {
+  return crypto.createHash('sha256').update((rawToken || '').trim()).digest('hex');
+}
+
+export function safeCompareHashes(hashA: string | null | undefined, hashB: string | null | undefined): boolean {
+  if (!hashA || !hashB || typeof hashA !== 'string' || typeof hashB !== 'string') return false;
+  const bufA = Buffer.from(hashA, 'utf8');
+  const bufB = Buffer.from(hashB, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function escapeHtml(text: string): string {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function buildCanonicalSubscriberId(email: string): string {
   const normalized = normalizeAlertEmail(email);
   const hash = crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 24);
@@ -119,12 +174,114 @@ export function buildUnsubscribeUrl(baseUrl: string, token: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/alerts?action=unsubscribe&token=${encodeURIComponent(token)}`;
 }
 
+export function buildVerificationUrl(baseUrl: string, rawToken: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/alerts?action=verify&token=${encodeURIComponent(rawToken)}`;
+}
+
 export function buildPreferencesUrl(baseUrl: string, token: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/alerts?token=${encodeURIComponent(token)}`;
 }
 
 export function buildApiUnsubscribeUrl(baseUrl: string, token: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/api/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+export function toPublicSubscriberView(sub: ServerAlertSubscriber): Omit<
+  ServerAlertSubscriber,
+  | 'verificationTokenHash'
+  | 'verificationSendCount'
+  | 'verificationWindowStartedAt'
+  | 'unsubscribeToken'
+  | 'unsubscribeUrl'
+> {
+  const {
+    verificationTokenHash: _hash,
+    verificationSendCount: _count,
+    verificationWindowStartedAt: _window,
+    unsubscribeToken: _unsub,
+    unsubscribeUrl: _unsubUrl,
+    ...safe
+  } = sub;
+  return safe;
+}
+
+export function toAdminSubscriberView(sub: ServerAlertSubscriber): Omit<
+  ServerAlertSubscriber,
+  'verificationTokenHash' | 'verificationSendCount' | 'verificationWindowStartedAt'
+> {
+  const {
+    verificationTokenHash: _hash,
+    verificationSendCount: _count,
+    verificationWindowStartedAt: _window,
+    ...safe
+  } = sub;
+  return safe;
+}
+
+export async function sendVerificationEmail(
+  toEmail: string,
+  rawToken: string,
+  expiresAt: string,
+  options: { baseUrl?: string; verificationTransport?: (payload: VerificationEmailPayload) => Promise<void> } = {}
+): Promise<{ sent: boolean; provider: string; error?: string }> {
+  const baseUrl = (options.baseUrl || resolveAppBaseUrl()).replace(/\/+$/, '');
+  const verificationUrl = buildVerificationUrl(baseUrl, rawToken);
+  const safeUrl = escapeHtml(verificationUrl);
+  const expiresDisplay = new Date(expiresAt).toUTCString();
+  const payload: VerificationEmailPayload = {
+    to: toEmail,
+    subject: 'Verify your email address — Opportunity Ghana Alerts',
+    verificationUrl,
+    expiresAt,
+    text:
+      `Please verify your email address to activate your Opportunity Ghana opportunity alerts.\n\n` +
+      `Click or copy this secure link (expires ${expiresDisplay}):\n${verificationUrl}\n\n` +
+      `If you did not request this, you can safely ignore this email and no alerts will be sent.`,
+    html:
+      `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;line-height:1.6;">` +
+      `<h2 style="color:#006B3F;margin-bottom:12px;">Confirm your email address</h2>` +
+      `<p>You requested Opportunity Ghana email alerts for <strong>${escapeHtml(toEmail)}</strong>.</p>` +
+      `<p>Click the button below to verify your email address and activate your subscription. This link expires in 24 hours and can only be used once.</p>` +
+      `<p style="margin:24px 0;"><a href="${safeUrl}" style="background:#006B3F;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;display:inline-block;">Verify Email Address</a></p>` +
+      `<p style="font-size:12px;color:#475569;">If the button doesn't work, copy and paste this link into your browser:<br /><a href="${safeUrl}" style="color:#006B3F;word-break:break-all;">${safeUrl}</a></p>` +
+      `<p style="font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;margin-top:24px;">If you did not request this subscription, please ignore this email. Your address will remain inactive and will not receive any alerts.</p>` +
+      `</div>`
+  };
+
+  if (options.verificationTransport) {
+    await options.verificationTransport(payload);
+    return { sent: true, provider: 'custom-transport' };
+  }
+
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  if (resendApiKey) {
+    const fromEmail = (process.env.RESEND_FROM_EMAIL || 'alerts@opportunityghana.site').trim();
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: `Opportunity Ghana <${fromEmail}>`,
+        to: [toEmail],
+        subject: payload.subject,
+        html: payload.html,
+        text: payload.text
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!resp.ok) {
+      return { sent: false, provider: 'resend', error: `Resend returned HTTP ${resp.status}` };
+    }
+    return { sent: true, provider: 'resend' };
+  }
+
+  return {
+    sent: false,
+    provider: 'unconfigured',
+    error: 'RESEND_API_KEY is not configured in server environment variables.'
+  };
 }
 
 export function maskEmailAddress(email: string): string {
@@ -192,8 +349,16 @@ export function categoryMatchesFilter(subscriberCategories: unknown, filterCateg
   });
 }
 
+export function isSubscriberVerified(sub: Partial<ServerAlertSubscriber> | null | undefined): boolean {
+  if (!sub) return false;
+  if (sub.status === 'pending_verification') return false;
+  // Explicit false means unverified; undefined preserves existing legacy active subscribers without destructive migration
+  return sub.emailVerified !== false;
+}
+
 export function isSubscriberActive(sub: Partial<ServerAlertSubscriber> | null | undefined): boolean {
   if (!sub) return false;
+  if (!isSubscriberVerified(sub)) return false;
   return sub.status === 'active' && sub.active === true && sub.consentGiven !== false && !sub.unsubscribedAt;
 }
 
@@ -206,10 +371,16 @@ export function sanitizeSubscriberForPersistence(raw: any, baseUrl = 'https://ww
       ? raw.unsubscribeToken.trim()
       : generateUnsubscribeToken();
 
-  const status: 'active' | 'unsubscribed' =
-    raw.status === 'unsubscribed' || raw.active === false || Boolean(raw.unsubscribedAt)
-      ? 'unsubscribed'
-      : 'active';
+  let status: 'pending_verification' | 'active' | 'unsubscribed';
+  if (raw.status === 'pending_verification') {
+    status = 'pending_verification';
+  } else if (raw.status === 'unsubscribed' || raw.active === false || Boolean(raw.unsubscribedAt)) {
+    status = 'unsubscribed';
+  } else if (raw.emailVerified === false) {
+    status = 'pending_verification';
+  } else {
+    status = 'active';
+  }
   const active = status === 'active';
 
   const record: ServerAlertSubscriber = {
@@ -223,6 +394,13 @@ export function sanitizeSubscriberForPersistence(raw: any, baseUrl = 'https://ww
     frequency: normalizeFrequency(raw.frequency, 'daily'),
     status,
     active,
+    ...(typeof raw.emailVerified === 'boolean' ? { emailVerified: raw.emailVerified } : {}),
+    ...(raw.emailVerifiedAt !== undefined ? { emailVerifiedAt: raw.emailVerifiedAt } : {}),
+    ...(raw.verificationTokenHash !== undefined ? { verificationTokenHash: raw.verificationTokenHash } : {}),
+    ...(raw.verificationTokenExpiresAt !== undefined ? { verificationTokenExpiresAt: raw.verificationTokenExpiresAt } : {}),
+    ...(raw.verificationSentAt !== undefined ? { verificationSentAt: raw.verificationSentAt } : {}),
+    ...(typeof raw.verificationSendCount === 'number' ? { verificationSendCount: raw.verificationSendCount } : {}),
+    ...(raw.verificationWindowStartedAt !== undefined ? { verificationWindowStartedAt: raw.verificationWindowStartedAt } : {}),
     source: typeof raw.source === 'string' && raw.source.trim() ? raw.source.trim().slice(0, 120) : 'Email Alerts Page',
     consentGiven: raw.consentGiven !== undefined ? Boolean(raw.consentGiven) : true,
     consentTimestamp: raw.consentTimestamp !== undefined ? raw.consentTimestamp : (raw.createdAt || now),
@@ -236,7 +414,7 @@ export function sanitizeSubscriberForPersistence(raw: any, baseUrl = 'https://ww
         ).slice(-200)
       : [],
     alertsCount: typeof raw.alertsCount === 'number' && Number.isFinite(raw.alertsCount) ? raw.alertsCount : 0,
-    unsubscribedAt: active ? null : (raw.unsubscribedAt || now),
+    unsubscribedAt: status === 'unsubscribed' ? (raw.unsubscribedAt || now) : null,
     createdAt: raw.createdAt || now,
     updatedAt: raw.updatedAt || now
   };
@@ -686,6 +864,107 @@ export class AlertsStore {
     return null;
   }
 
+  async findByVerificationToken(
+    rawToken: string,
+    authToken?: string,
+    baseUrl?: string
+  ): Promise<ServerAlertSubscriber | null> {
+    const cleanToken = (rawToken || '').trim();
+    if (!cleanToken || cleanToken.length < 32) return null;
+    const tokenHash = hashVerificationToken(cleanToken);
+
+    if (adminDb && isInitialized) {
+      try {
+        const snap = await adminDb
+          .collection('alerts')
+          .where('verificationTokenHash', '==', tokenHash)
+          .limit(1)
+          .get();
+        if (!snap.empty) {
+          const d = snap.docs[0];
+          const candidate = this.mergeIntoCache({ id: d.id, ...d.data() }, baseUrl);
+          if (safeCompareHashes(candidate.verificationTokenHash, tokenHash)) {
+            return candidate;
+          }
+        }
+      } catch (err: any) {
+        console.warn('[AlertsStore] Firestore findByVerificationToken notice:', err?.message || err);
+      }
+    } else if (authToken && authToken !== 'admin-bypass' && authToken !== 'demo-admin-token') {
+      try {
+        const { projectId, databaseId } = readAppletConfig();
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'alerts' }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: 'verificationTokenHash' },
+                  op: 'EQUAL',
+                  value: { stringValue: tokenHash }
+                }
+              },
+              limit: 1
+            }
+          }),
+          signal: AbortSignal.timeout(6000)
+        });
+        if (resp.ok) {
+          const rows = (await resp.json()) as any[];
+          for (const row of rows) {
+            const parsed = fromFirestoreDocument(row?.document);
+            if (parsed && parsed.email) {
+              const candidate = this.mergeIntoCache(parsed, baseUrl);
+              if (safeCompareHashes(candidate.verificationTokenHash, tokenHash)) {
+                return candidate;
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    for (const sub of this.subscribersByEmail.values()) {
+      if (safeCompareHashes(sub.verificationTokenHash, tokenHash)) {
+        return sub;
+      }
+    }
+    return null;
+  }
+
+  private checkAndBumpVerificationRateLimit(existing: ServerAlertSubscriber | null, nowMs: number): {
+    sendCount: number;
+    windowStartedAt: string;
+  } {
+    const prevSentMs = existing?.verificationSentAt ? new Date(existing.verificationSentAt).getTime() : 0;
+    if (prevSentMs && nowMs - prevSentMs < VERIFICATION_RESEND_COOLDOWN_MS) {
+      throw new AlertHttpError(429, VERIFICATION_MESSAGES.rateLimited, 'rate_limited');
+    }
+
+    const windowStartMs = existing?.verificationWindowStartedAt
+      ? new Date(existing.verificationWindowStartedAt).getTime()
+      : 0;
+    const withinWindow = windowStartMs > 0 && nowMs - windowStartMs < VERIFICATION_RATE_WINDOW_MS;
+    const currentCount = withinWindow ? existing?.verificationSendCount || 0 : 0;
+
+    if (currentCount >= VERIFICATION_MAX_SENDS_PER_WINDOW) {
+      throw new AlertHttpError(429, VERIFICATION_MESSAGES.rateLimited, 'rate_limited');
+    }
+
+    return {
+      sendCount: currentCount + 1,
+      windowStartedAt: withinWindow && existing?.verificationWindowStartedAt
+        ? existing.verificationWindowStartedAt
+        : new Date(nowMs).toISOString()
+    };
+  }
+
   async findByIdOrEmail(idOrEmail: string, authToken?: string, baseUrl?: string): Promise<ServerAlertSubscriber | null> {
     const clean = (idOrEmail || '').trim();
     if (!clean) return null;
@@ -732,17 +1011,24 @@ export class AlertsStore {
       mode?: 'subscribe' | 'preferences_only';
       reactivate?: boolean;
     },
-    options: { authToken?: string; baseUrl?: string } = {}
+    options: {
+      authToken?: string;
+      baseUrl?: string;
+      verificationTransport?: (payload: VerificationEmailPayload) => Promise<void>;
+    } = {}
   ): Promise<{
     subscriber: ServerAlertSubscriber;
     alreadySubscribed: boolean;
+    alreadyVerified: boolean;
+    verificationRequired: boolean;
+    emailSent: boolean;
     reactivated: boolean;
     isNew: boolean;
     preferencesOnly: boolean;
     message: string;
     persistence: PersistenceResult;
   }> {
-    const { authToken, baseUrl = 'https://www.opportunityghana.site' } = options;
+    const { authToken, baseUrl = 'https://www.opportunityghana.site', verificationTransport } = options;
 
     if (!input.email || typeof input.email !== 'string') {
       throw new AlertHttpError(400, 'A valid email address is required.', 'invalid_email');
@@ -771,7 +1057,8 @@ export class AlertsStore {
     }
 
     const existing = await this.findByEmail(normalized, authToken, baseUrl);
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
 
     const finalCategories =
       Array.isArray(input.categories) && input.categories.length > 0
@@ -800,14 +1087,39 @@ export class AlertsStore {
     let subscriberRecord: ServerAlertSubscriber;
     let wasReactivated = false;
     let alreadySubscribed = false;
+    let alreadyVerified = false;
+    let verificationRequired = false;
     let stayedUnsubscribed = false;
+    let rawVerificationToken: string | null = null;
+    let verificationExpiresAt: string | null = null;
 
     if (existing) {
       const wasActive = isSubscriberActive(existing);
       const token = existing.unsubscribeToken || generateUnsubscribeToken();
 
-      if (!wasActive && mode === 'preferences_only' && input.reactivate !== true) {
-        // Updating preferences for an unsubscribed user must NOT silently reactivate them
+      if (wasActive && isSubscriberVerified(existing)) {
+        // Prevent duplicate active registrations; preserve existing verified active state
+        alreadySubscribed = true;
+        alreadyVerified = true;
+        subscriberRecord = {
+          ...existing,
+          email: normalized,
+          userId: input.userId || existing.userId,
+          phone: input.phone !== undefined ? String(input.phone).trim().slice(0, 32) : existing.phone,
+          whatsappEnabled:
+            input.whatsappEnabled !== undefined ? Boolean(input.whatsappEnabled) : existing.whatsappEnabled,
+          categories: mode === 'preferences_only' ? finalCategories : existing.categories,
+          regions: mode === 'preferences_only' ? finalRegions : existing.regions,
+          frequency: mode === 'preferences_only' ? finalFrequency : existing.frequency,
+          source: existing.source || finalSource,
+          status: 'active',
+          active: true,
+          unsubscribeToken: token,
+          unsubscribeUrl: buildUnsubscribeUrl(baseUrl, token),
+          updatedAt: mode === 'preferences_only' ? now : existing.updatedAt || now
+        };
+      } else if (!wasActive && mode === 'preferences_only' && input.reactivate !== true) {
+        // Updating preferences for an unsubscribed/unverified user must NOT silently activate them
         stayedUnsubscribed = true;
         subscriberRecord = {
           ...existing,
@@ -820,15 +1132,18 @@ export class AlertsStore {
           regions: finalRegions,
           frequency: finalFrequency,
           source: finalSource,
-          status: 'unsubscribed',
+          status: existing.status === 'pending_verification' ? 'pending_verification' : 'unsubscribed',
           active: false,
           unsubscribeToken: token,
           unsubscribeUrl: buildUnsubscribeUrl(baseUrl, token),
           updatedAt: now
         };
       } else {
-        wasReactivated = !wasActive;
-        alreadySubscribed = wasActive;
+        // Pending verification OR unsubscribed user requesting to subscribe -> require fresh email verification!
+        const rateState = this.checkAndBumpVerificationRateLimit(existing, nowMs);
+        rawVerificationToken = generateVerificationToken();
+        verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
+        verificationRequired = true;
 
         subscriberRecord = {
           ...existing,
@@ -841,10 +1156,17 @@ export class AlertsStore {
           regions: finalRegions,
           frequency: finalFrequency,
           source: finalSource,
-          status: 'active',
-          active: true,
+          status: 'pending_verification',
+          active: false,
+          emailVerified: false,
+          emailVerifiedAt: null,
+          verificationTokenHash: hashVerificationToken(rawVerificationToken),
+          verificationTokenExpiresAt: verificationExpiresAt,
+          verificationSentAt: now,
+          verificationSendCount: rateState.sendCount,
+          verificationWindowStartedAt: rateState.windowStartedAt,
           consentGiven: true,
-          consentTimestamp: wasReactivated ? now : existing.consentTimestamp || now,
+          consentTimestamp: now,
           unsubscribeToken: token,
           unsubscribeUrl: buildUnsubscribeUrl(baseUrl, token),
           unsubscribedAt: null,
@@ -853,6 +1175,10 @@ export class AlertsStore {
       }
     } else {
       const token = generateUnsubscribeToken();
+      rawVerificationToken = generateVerificationToken();
+      verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
+      verificationRequired = true;
+
       subscriberRecord = {
         id: buildCanonicalSubscriberId(normalized),
         ...(input.userId ? { userId: String(input.userId) } : {}),
@@ -862,8 +1188,15 @@ export class AlertsStore {
         categories: finalCategories,
         regions: finalRegions,
         frequency: finalFrequency,
-        status: 'active',
-        active: true,
+        status: 'pending_verification',
+        active: false,
+        emailVerified: false,
+        emailVerifiedAt: null,
+        verificationTokenHash: hashVerificationToken(rawVerificationToken),
+        verificationTokenExpiresAt: verificationExpiresAt,
+        verificationSentAt: now,
+        verificationSendCount: 1,
+        verificationWindowStartedAt: now,
         source: finalSource,
         consentGiven: true,
         consentTimestamp: now,
@@ -893,22 +1226,199 @@ export class AlertsStore {
       ...(fsWrite.error ? { error: fsWrite.error } : {})
     };
 
-    let message = 'Thank you! You are now subscribed to verified opportunity alerts.';
+    let emailSent = false;
+    if (verificationRequired && rawVerificationToken && verificationExpiresAt && persistence.durable) {
+      const sendRes = await sendVerificationEmail(sanitized.email, rawVerificationToken, verificationExpiresAt, {
+        baseUrl,
+        verificationTransport
+      });
+      emailSent = sendRes.sent;
+      if (!sendRes.sent) {
+        console.warn('[AlertsStore] Verification email not delivered:', sendRes.error || sendRes.provider);
+      }
+    }
+
+    let message: string = VERIFICATION_MESSAGES.sent;
     if (stayedUnsubscribed) {
-      message = 'Your alert preferences were updated, and your subscription remains unsubscribed.';
-    } else if (alreadySubscribed) {
-      message = 'Your alert preferences have been successfully updated. You are already an active subscriber.';
-    } else if (wasReactivated) {
-      message = 'Welcome back! Your alert subscription has been reactivated.';
+      message = 'Your alert preferences were updated, and your subscription remains inactive.';
+    } else if (alreadyVerified) {
+      message =
+        mode === 'preferences_only'
+          ? 'Your alert preferences have been successfully updated. You are already an active subscriber.'
+          : VERIFICATION_MESSAGES.alreadyVerified;
     }
 
     return {
       subscriber: sanitized,
       alreadySubscribed,
+      alreadyVerified,
+      verificationRequired,
+      emailSent,
       reactivated: wasReactivated,
       isNew: !existing,
       preferencesOnly: stayedUnsubscribed,
       message,
+      persistence
+    };
+  }
+
+  async verifyEmailByToken(
+    rawToken: string,
+    options: { authToken?: string; baseUrl?: string } = {}
+  ): Promise<{
+    subscriber: ServerAlertSubscriber;
+    alreadyVerified: boolean;
+    message: string;
+    persistence: PersistenceResult;
+  }> {
+    const { authToken, baseUrl = 'https://www.opportunityghana.site' } = options;
+    const cleanToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+    if (!cleanToken || cleanToken.length < 32) {
+      throw new AlertHttpError(400, VERIFICATION_MESSAGES.invalid, 'invalid_token');
+    }
+
+    const target = await this.findByVerificationToken(cleanToken, authToken, baseUrl);
+    if (!target) {
+      throw new AlertHttpError(400, VERIFICATION_MESSAGES.invalid, 'invalid_token');
+    }
+
+    if (target.emailVerified === true && target.status === 'active' && target.active === true) {
+      return {
+        subscriber: target,
+        alreadyVerified: true,
+        message: VERIFICATION_MESSAGES.alreadyVerified,
+        persistence: { firestoreSynced: false, localSynced: true, durable: true, driver: 'existing' }
+      };
+    }
+
+    const expiresMs = target.verificationTokenExpiresAt ? new Date(target.verificationTokenExpiresAt).getTime() : 0;
+    if (!expiresMs || Number.isNaN(expiresMs) || Date.now() > expiresMs) {
+      throw new AlertHttpError(410, VERIFICATION_MESSAGES.expired, 'verification_expired');
+    }
+
+    const now = new Date().toISOString();
+    const updated = sanitizeSubscriberForPersistence(
+      {
+        ...target,
+        status: 'active',
+        active: true,
+        emailVerified: true,
+        emailVerifiedAt: now,
+        verificationTokenHash: null,
+        verificationTokenExpiresAt: null,
+        unsubscribedAt: null,
+        consentGiven: true,
+        consentTimestamp: target.consentTimestamp || now,
+        updatedAt: now
+      },
+      baseUrl
+    );
+
+    const fsWrite = await this.writeToFirestore(updated, authToken);
+    this.subscribersByEmail.set(updated.email, updated);
+    const localSynced = this.persistToDisk();
+
+    return {
+      subscriber: updated,
+      alreadyVerified: false,
+      message: VERIFICATION_MESSAGES.verified,
+      persistence: {
+        firestoreSynced: fsWrite.ok,
+        localSynced,
+        durable: fsWrite.ok || localSynced,
+        driver: fsWrite.driver,
+        ...(fsWrite.error ? { error: fsWrite.error } : {})
+      }
+    };
+  }
+
+  async resendVerificationEmail(
+    email: string,
+    options: {
+      authToken?: string;
+      baseUrl?: string;
+      verificationTransport?: (payload: VerificationEmailPayload) => Promise<void>;
+    } = {}
+  ): Promise<{
+    sent: boolean;
+    alreadyVerified: boolean;
+    subscriber?: ServerAlertSubscriber;
+    message: string;
+    persistence?: PersistenceResult;
+  }> {
+    const { authToken, baseUrl = 'https://www.opportunityghana.site', verificationTransport } = options;
+    const normalized = normalizeAlertEmail(email);
+    if (!isValidAlertEmail(normalized)) {
+      throw new AlertHttpError(400, 'Please enter a valid email address (e.g. name@domain.com).', 'invalid_email');
+    }
+
+    const existing = await this.findByEmail(normalized, authToken, baseUrl);
+    if (!existing) {
+      // Do not reveal whether an email address is registered
+      return { sent: false, alreadyVerified: false, message: VERIFICATION_MESSAGES.sent };
+    }
+
+    if (isSubscriberActive(existing) && isSubscriberVerified(existing)) {
+      return { sent: false, alreadyVerified: true, subscriber: existing, message: VERIFICATION_MESSAGES.alreadyVerified };
+    }
+
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const rateState = this.checkAndBumpVerificationRateLimit(existing, nowMs);
+    const rawVerificationToken = generateVerificationToken();
+    const verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
+
+    const updated = sanitizeSubscriberForPersistence(
+      {
+        ...existing,
+        status: 'pending_verification',
+        active: false,
+        emailVerified: false,
+        emailVerifiedAt: null,
+        verificationTokenHash: hashVerificationToken(rawVerificationToken),
+        verificationTokenExpiresAt: verificationExpiresAt,
+        verificationSentAt: now,
+        verificationSendCount: rateState.sendCount,
+        verificationWindowStartedAt: rateState.windowStartedAt,
+        unsubscribedAt: null,
+        updatedAt: now
+      },
+      baseUrl
+    );
+
+    const fsWrite = await this.writeToFirestore(updated, authToken);
+    this.subscribersByEmail.set(updated.email, updated);
+    const localSynced = this.persistToDisk();
+
+    const persistence: PersistenceResult = {
+      firestoreSynced: fsWrite.ok,
+      localSynced,
+      durable: fsWrite.ok || localSynced,
+      driver: fsWrite.driver,
+      ...(fsWrite.error ? { error: fsWrite.error } : {})
+    };
+
+    if (!persistence.durable) {
+      throw new AlertHttpError(
+        503,
+        'Unable to process your verification request right now. Please try again in a moment.',
+        'persistence_unavailable'
+      );
+    }
+
+    const sendRes = await sendVerificationEmail(updated.email, rawVerificationToken, verificationExpiresAt, {
+      baseUrl,
+      verificationTransport
+    });
+    if (!sendRes.sent) {
+      console.warn('[AlertsStore] Resend verification email not delivered:', sendRes.error || sendRes.provider);
+    }
+
+    return {
+      sent: sendRes.sent,
+      alreadyVerified: false,
+      subscriber: updated,
+      message: VERIFICATION_MESSAGES.sent,
       persistence
     };
   }
@@ -940,12 +1450,27 @@ export class AlertsStore {
     }
 
     const now = new Date().toISOString();
+    const isVerified = isSubscriberVerified(sub);
     const wasUnsubscribed = !isSubscriberActive(sub);
     const wantsReactivate = Boolean(input.reactivate && input.consentGiven === true);
 
     if (input.reactivate && input.consentGiven !== true) {
       throw new AlertHttpError(400, 'Please confirm your consent to reactivate email alerts.', 'consent_required');
     }
+
+    if (wantsReactivate && !isVerified) {
+      throw new AlertHttpError(
+        403,
+        'Please verify your email address before activating alerts.',
+        'verification_required'
+      );
+    }
+
+    const nextStatus: 'pending_verification' | 'active' | 'unsubscribed' = !isVerified
+      ? 'pending_verification'
+      : wasUnsubscribed && !wantsReactivate
+        ? 'unsubscribed'
+        : 'active';
 
     const updated: ServerAlertSubscriber = sanitizeSubscriberForPersistence(
       {
@@ -957,9 +1482,9 @@ export class AlertsStore {
         regions:
           Array.isArray(input.regions) && input.regions.length > 0 ? normalizeRegions(input.regions) : sub.regions,
         frequency: normalizeFrequency(input.frequency, sub.frequency),
-        status: wasUnsubscribed && !wantsReactivate ? 'unsubscribed' : 'active',
-        active: !(wasUnsubscribed && !wantsReactivate),
-        unsubscribedAt: wasUnsubscribed && !wantsReactivate ? sub.unsubscribedAt || now : null,
+        status: nextStatus,
+        active: nextStatus === 'active',
+        unsubscribedAt: nextStatus === 'unsubscribed' ? sub.unsubscribedAt || now : null,
         consentGiven: wantsReactivate ? true : sub.consentGiven,
         consentTimestamp: wantsReactivate ? now : sub.consentTimestamp,
         updatedAt: now
@@ -982,9 +1507,11 @@ export class AlertsStore {
     const reactivated = wasUnsubscribed && wantsReactivate;
     const message = reactivated
       ? 'Welcome back! Your preferences were saved and your email alerts have been reactivated.'
-      : updated.status === 'unsubscribed'
-        ? 'Your category preferences have been updated. Your subscription remains unsubscribed.'
-        : 'Your email alert preferences have been updated.';
+      : updated.status === 'pending_verification'
+        ? VERIFICATION_MESSAGES.sent
+        : updated.status === 'unsubscribed'
+          ? 'Your category preferences have been updated. Your subscription remains unsubscribed.'
+          : 'Your email alert preferences have been updated.';
 
     return { subscriber: updated, reactivated, message, persistence };
   }

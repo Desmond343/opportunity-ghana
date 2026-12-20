@@ -30,6 +30,9 @@ export interface SubscribeResult {
   success: boolean;
   subscriber: AlertSubscription;
   alreadySubscribed?: boolean;
+  alreadyVerified?: boolean;
+  verificationRequired?: boolean;
+  emailSent?: boolean;
   reactivated?: boolean;
   isNew?: boolean;
   preferencesOnly?: boolean;
@@ -41,7 +44,7 @@ export interface TokenPreferencesSnapshot {
   categories: string[];
   regions: string[];
   frequency: 'instant' | 'daily' | 'weekly';
-  status: 'active' | 'unsubscribed';
+  status: 'pending_verification' | 'active' | 'unsubscribed';
   active: boolean;
   consentGiven: boolean;
   consentTimestamp?: string | null;
@@ -136,7 +139,13 @@ function generateClientUnsubscribeToken(): string {
 }
 
 function isSubscriberActive(sub: Partial<AlertSubscription>): boolean {
-  return sub.status === 'active' && sub.active === true && sub.consentGiven !== false && !sub.unsubscribedAt;
+  return (
+    sub.emailVerified !== false &&
+    sub.status === 'active' &&
+    sub.active === true &&
+    sub.consentGiven !== false &&
+    !sub.unsubscribedAt
+  );
 }
 
 function computeSubscriberMetrics(all: AlertSubscription[]): AlertSubscriberMetrics {
@@ -240,7 +249,6 @@ export const AlertSubscriptionsService = {
 
     const token = await getOptionalAuthToken();
     let apiError: Error | null = null;
-    let shouldTryClientFirestoreFallback = false;
 
     try {
       const response = await fetchWithTimeout('/api/alerts/subscribe', {
@@ -259,83 +267,87 @@ export const AlertSubscriptionsService = {
       const data = await response.json().catch(() => null);
 
       if (response.ok && data?.success && data?.subscriber) {
-        this.cacheLocalSubscriber(data.subscriber);
+        if (isSubscriberActive(data.subscriber)) {
+          this.cacheLocalSubscriber(data.subscriber);
+        }
         window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
         return data;
       }
 
       const msg = data?.error || `Subscription failed (HTTP ${response.status}).`;
-      // Do NOT bypass validation or business-rule 4xx rejections
-      if (response.status >= 400 && response.status < 500) {
-        throw new Error(msg);
-      }
-
       apiError = new Error(msg);
-      shouldTryClientFirestoreFallback = response.status >= 500 || response.status === 503;
+      throw apiError;
     } catch (err: any) {
-      // Rethrow explicit validation errors directly
-      if (apiError === null && err instanceof Error && !err.message.includes('timed out') && !err.message.includes('Failed to fetch')) {
-        // Check if this error came from the 4xx branch above
-        if (
-          err.message.includes('valid email') ||
-          err.message.includes('consent') ||
-          err.message.includes('category') ||
-          err.message.includes('Subscription failed')
-        ) {
-          throw err;
-        }
-      }
-      apiError = err instanceof Error ? err : new Error('Unable to reach subscription service.');
-      shouldTryClientFirestoreFallback = true;
+      if (apiError) throw apiError;
+      throw err instanceof Error ? err : new Error('Unable to reach subscription service.');
+    }
+  },
+
+  /**
+   * Verify email ownership using a single-use, time-limited verification token.
+   */
+  async verifyEmail(token: string): Promise<{
+    success: boolean;
+    alreadyVerified?: boolean;
+    subscriber?: AlertSubscription;
+    message: string;
+    code?: string;
+  }> {
+    const cleanToken = (token || '').trim();
+    if (!cleanToken || cleanToken.length < 32) {
+      const err: any = new Error('This verification link is invalid or has already been used. Request a new verification email.');
+      err.code = 'invalid_token';
+      throw err;
     }
 
-    // Direct Firestore fallback ONLY if server persistence failed/unavailable AND Firebase Client SDK can write cleanly
-    if (shouldTryClientFirestoreFallback && isFirebaseConfigured && db) {
-      try {
-        const now = new Date().toISOString();
-        const canonicalId = await buildCanonicalDocId(normalized);
-        const unsubToken = generateClientUnsubscribeToken();
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.opportunityghana.site';
-        const fallbackRecord: AlertSubscription = {
-          id: canonicalId,
-          ...(params.userId ? { userId: params.userId } : {}),
-          email: normalized,
-          categories:
-            params.categories && params.categories.length > 0 ? params.categories : [...DEFAULT_CATEGORIES],
-          regions: params.regions && params.regions.length > 0 ? params.regions : ['All Ghana'],
-          frequency: params.frequency || 'daily',
-          status: 'active',
-          active: true,
-          source: params.source || 'Email Alerts Page',
-          consentGiven: true,
-          consentTimestamp: now,
-          unsubscribeToken: unsubToken,
-          unsubscribeUrl: `${origin}/alerts?action=unsubscribe&token=${encodeURIComponent(unsubToken)}`,
-          lastAlertSentAt: null,
-          lastAlertTitle: null,
-          sentOpportunityIds: [],
-          alertsCount: 0,
-          unsubscribedAt: null,
-          createdAt: now,
-          updatedAt: now
-        };
+    const response = await fetchWithTimeout('/api/alerts/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: cleanToken })
+    });
 
-        await setDoc(doc(db, 'alerts', canonicalId), fallbackRecord);
-        this.cacheLocalSubscriber(fallbackRecord);
-        window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: fallbackRecord }));
-
-        return {
-          success: true,
-          subscriber: fallbackRecord,
-          isNew: true,
-          message: 'Thank you! You are now subscribed to verified opportunity alerts.'
-        };
-      } catch (fbErr: any) {
-        console.error('[AlertSubscriptionsService] Firestore fallback failed:', fbErr?.message || fbErr);
-      }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success) {
+      const err: any = new Error(data?.error || 'This verification link is invalid or has already been used. Request a new verification email.');
+      err.code = data?.code;
+      err.status = response.status;
+      throw err;
     }
 
-    throw apiError || new Error('Unable to save your subscription right now. Please try again in a moment.');
+    if (data.subscriber) {
+      this.cacheLocalSubscriber(data.subscriber);
+    }
+    window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
+    return data;
+  },
+
+  /**
+   * Request a fresh verification email for a pending/unverified subscription (rate-limited).
+   */
+  async resendVerification(email: string): Promise<{
+    success: boolean;
+    sent: boolean;
+    alreadyVerified?: boolean;
+    message: string;
+  }> {
+    const normalized = normalizeEmail(email);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!normalized || !emailRegex.test(normalized)) {
+      throw new Error('Please enter a valid email address (e.g. name@domain.com).');
+    }
+
+    const response = await fetchWithTimeout('/api/alerts/resend-verification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: normalized })
+    });
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to resend verification email. Please try again.');
+    }
+
+    return data;
   },
 
   /**

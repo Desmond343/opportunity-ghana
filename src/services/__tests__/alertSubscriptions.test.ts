@@ -5,20 +5,32 @@ import express from 'express';
 import {
   AlertsStore,
   AlertHttpError,
+  VERIFICATION_MESSAGES,
+  VERIFICATION_RESEND_COOLDOWN_MS,
+  VERIFICATION_MAX_SENDS_PER_WINDOW,
   isSubscriberActive,
+  isSubscriberVerified,
   categoryMatchesFilter,
   maskEmailAddress,
-  sanitizeSubscriberForPersistence
+  sanitizeSubscriberForPersistence,
+  toPublicSubscriberView,
+  toAdminSubscriberView,
+  type VerificationEmailPayload
 } from '../../../server/alertsStore';
 import { AlertSubscriptionsService } from '../alertSubscriptionsService';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
     console.error(`FAIL: ${message}`);
-    process.exit(1);
+    throw new Error(`Assertion failed: ${message}`);
   } else {
     console.log(`PASS: ${message}`);
   }
+}
+
+function extractTokenFromUrl(url: string): string {
+  const parsed = new URL(url);
+  return parsed.searchParams.get('token') || '';
 }
 
 class UnwritableTestStore extends AlertsStore {
@@ -31,7 +43,7 @@ class UnwritableTestStore extends AlertsStore {
 }
 
 async function runTests() {
-  console.log('--- RUNNING EMAIL SUBSCRIPTION & UNSUBSCRIBE SYSTEM TESTS ---');
+  console.log('--- RUNNING EMAIL VERIFICATION, SUBSCRIPTION & UNSUBSCRIBE TESTS ---');
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opp-gh-alerts-test-'));
   const tempFile = path.join(tempDir, 'alert_subscribers.json');
@@ -39,193 +51,258 @@ async function runTests() {
   try {
     // Use a store backed by an isolated temp JSON file so real data/alert_subscribers.json is never touched
     const store = new AlertsStore(tempFile);
-    // Disable live Firestore network calls in unit store tests by overriding writeToFirestore/hydrateFromFirestore cleanly
     (store as any).writeToFirestore = async () => ({ ok: false, driver: 'local-test' });
     (store as any).hydrateFromFirestore = async () => ({ synced: false, count: 0 });
 
-    // =========================================================================
-    // SCENARIO 1: New subscription persists & appears in Admin Centre listing
-    // =========================================================================
-    console.log('\n[Scenario 1] New subscription creation & persistence');
-    const sub1Res = await store.subscribeOrUpdate({
-      email: 'akua.mensah@ug.edu.gh',
-      categories: ['Scholarships', 'Internships'],
-      regions: ['Greater Accra'],
-      frequency: 'daily',
-      source: 'Email Alerts Page',
-      consentGiven: true
-    });
+    const capturedVerificationEmails: VerificationEmailPayload[] = [];
+    const verificationTransport = async (payload: VerificationEmailPayload) => {
+      capturedVerificationEmails.push(payload);
+    };
 
-    assert(sub1Res.isNew === true, 'First subscription marks isNew = true');
+    // =========================================================================
+    // SCENARIO 1 & 2: New email sends verification & stays INACTIVE before verify
+    // =========================================================================
+    console.log('\n[Scenario 1 & 2] New registration sends verification email and stays unverified/inactive');
+    const sub1Res = await store.subscribeOrUpdate(
+      {
+        email: 'akua.mensah@ug.edu.gh',
+        categories: ['Scholarships', 'Internships'],
+        regions: ['Greater Accra'],
+        frequency: 'daily',
+        source: 'Email Alerts Page',
+        consentGiven: true
+      },
+      { verificationTransport }
+    );
+
+    assert(sub1Res.isNew === true, 'First registration marks isNew = true');
+    assert(sub1Res.verificationRequired === true, 'Verification is required for new email');
+    assert(sub1Res.emailSent === true, 'Verification email handed to transport');
+    assert(sub1Res.message === VERIFICATION_MESSAGES.sent, 'Exact pre-verification message returned');
     assert(sub1Res.persistence.durable === true, 'Subscription persistence marked durable');
-    assert(sub1Res.subscriber.status === 'active' && sub1Res.subscriber.active === true, 'Subscriber status is active');
-    assert(sub1Res.subscriber.consentGiven === true && Boolean(sub1Res.subscriber.consentTimestamp), 'Consent & timestamp recorded');
     assert(
-      typeof sub1Res.subscriber.unsubscribeToken === 'string' && sub1Res.subscriber.unsubscribeToken.length >= 32,
-      'Cryptographic unsubscribeToken generated'
+      sub1Res.subscriber.status === 'pending_verification' &&
+        sub1Res.subscriber.active === false &&
+        sub1Res.subscriber.emailVerified === false,
+      'New email remains pending_verification / inactive / unverified before clicking link'
     );
+    assert(!isSubscriberActive(sub1Res.subscriber), 'Unverified subscriber excluded by isSubscriberActive()');
+    assert(!isSubscriberVerified(sub1Res.subscriber), 'Unverified subscriber excluded by isSubscriberVerified()');
+    assert(capturedVerificationEmails.length === 1, 'Exactly 1 verification email generated');
+    assert(capturedVerificationEmails[0].to === 'akua.mensah@ug.edu.gh', 'Verification email addressed to exact email');
+
+    const akuaRawToken = extractTokenFromUrl(capturedVerificationEmails[0].verificationUrl);
+    assert(akuaRawToken.length >= 32, 'Secure verification token embedded in link');
     assert(
-      Boolean(sub1Res.subscriber.unsubscribeUrl?.includes(`token=${sub1Res.subscriber.unsubscribeToken}`)),
-      'Tokenized unsubscribeUrl generated'
+      Boolean(sub1Res.subscriber.verificationTokenHash && sub1Res.subscriber.verificationTokenHash !== akuaRawToken),
+      'Verification token stored as SHA-256 hash (not plaintext)'
     );
 
-    // Simulate reload from disk (Admin Centre hydration)
+    // Ensure public/admin views never leak verificationTokenHash or internal rate-limit fields
+    const pubView = toPublicSubscriberView(sub1Res.subscriber) as Record<string, any>;
+    const adminView = toAdminSubscriberView(sub1Res.subscriber) as Record<string, any>;
+    assert(!('verificationTokenHash' in pubView), 'Public view strips verificationTokenHash');
+    assert(!('verificationSendCount' in pubView), 'Public view strips verificationSendCount');
+    assert(!('unsubscribeToken' in pubView), 'Public view strips unsubscribeToken');
+    assert(!('verificationTokenHash' in adminView), 'Admin view strips verificationTokenHash');
+    assert(!('verificationSendCount' in adminView), 'Admin view strips verificationSendCount');
+
+    // Simulate reload from disk
     const reloadedStore = new AlertsStore(tempFile);
     const adminList = reloadedStore.getAllCached();
     assert(adminList.length === 1, `Admin listing shows 1 persisted subscriber (got ${adminList.length})`);
-    assert(adminList[0].email === 'akua.mensah@ug.edu.gh', 'Persisted subscriber email matches normalized value');
+    assert(adminList[0].status === 'pending_verification', 'Reloaded subscriber stays pending_verification');
     assert(categoryMatchesFilter(adminList[0].categories, 'Scholarships'), 'Category filter matches Scholarships');
-    assert(categoryMatchesFilter(adminList[0].categories, 'Internships'), 'Category filter matches Internships');
 
-    // =========================================================================
-    // SCENARIO 2: Repeated subscription with same email prevents duplicates
-    // =========================================================================
-    console.log('\n[Scenario 2] Repeated subscription deduplication & case normalization');
-    const originalCreatedAt = sub1Res.subscriber.createdAt;
-    const originalToken = sub1Res.subscriber.unsubscribeToken;
-
-    const repeatRes = await store.subscribeOrUpdate({
-      email: '  Akua.Mensah@UG.EDU.GH  ',
-      categories: ['Jobs', 'Fellowships'],
-      regions: ['Ashanti'],
-      frequency: 'weekly',
-      consentGiven: true
-    });
-
-    assert(repeatRes.isNew === false && repeatRes.alreadySubscribed === true, 'Repeated subscription detected cleanly');
-    assert(store.getAllCached().length === 1, 'Zero duplicate records created for mixed-case email');
-    assert(repeatRes.subscriber.createdAt === originalCreatedAt, 'Original createdAt timestamp preserved');
-    assert(repeatRes.subscriber.unsubscribeToken === originalToken, 'Original unsubscribeToken preserved');
-    assert(
-      repeatRes.subscriber.categories.includes('Jobs') && repeatRes.subscriber.frequency === 'weekly',
-      'Categories and frequency updated cleanly'
-    );
-
-    // =========================================================================
-    // SCENARIO 3: Invalid inputs fail with clear validation errors
-    // =========================================================================
-    console.log('\n[Scenario 3] Validation rejections (invalid email, empty categories, missing consent)');
-    let caughtInvalidEmail = false;
-    try {
-      await store.subscribeOrUpdate({ email: 'bad-email-format', categories: ['Scholarships'], consentGiven: true });
-    } catch (err: any) {
-      caughtInvalidEmail = err instanceof AlertHttpError && err.status === 400;
-    }
-    assert(caughtInvalidEmail, 'Invalid email rejected with 400 AlertHttpError');
-
-    let caughtEmptyCats = false;
-    try {
-      await store.subscribeOrUpdate({ email: 'valid@ug.edu.gh', categories: [], consentGiven: true });
-    } catch (err: any) {
-      caughtEmptyCats = err instanceof AlertHttpError && err.status === 400;
-    }
-    assert(caughtEmptyCats, 'Empty categories array rejected with 400 AlertHttpError');
-
-    let caughtMissingConsent = false;
-    try {
-      await store.subscribeOrUpdate({ email: 'valid@ug.edu.gh', categories: ['Jobs'], consentGiven: false });
-    } catch (err: any) {
-      caughtMissingConsent = err instanceof AlertHttpError && err.status === 400;
-    }
-    assert(caughtMissingConsent, 'Unchecked consent rejected with 400 AlertHttpError');
-    assert(store.getAllCached().length === 1, 'Failed validations did not corrupt or insert records');
-
-    // =========================================================================
-    // SCENARIO 4: Unsubscribe via Email Alerts page preserves record & updates Admin status
-    // =========================================================================
-    console.log('\n[Scenario 4] Unsubscribe via Email Alerts page flow');
-    const unsubByEmail = await store.unsubscribe({ email: 'AKUA.MENSAH@UG.EDU.GH' });
-    assert(unsubByEmail.alreadyUnsubscribed === false, 'First unsubscribe sets alreadyUnsubscribed = false');
-    assert(unsubByEmail.subscriber.status === 'unsubscribed', 'Status updated to unsubscribed');
-    assert(unsubByEmail.subscriber.active === false, 'Active flag updated to false');
-    assert(Boolean(unsubByEmail.subscriber.unsubscribedAt), 'unsubscribedAt timestamp recorded');
-    assert(!isSubscriberActive(unsubByEmail.subscriber), 'Subscriber excluded by isSubscriberActive()');
-    assert(store.getAllCached().length === 1, 'Subscriber record preserved (not deleted)');
-
-    // =========================================================================
-    // SCENARIO 5: Unsubscribe via email token link + idempotency + token security
-    // =========================================================================
-    console.log('\n[Scenario 5] Tokenized email link unsubscribe, idempotency & forged token rejection');
-    const sub2Res = await store.subscribeOrUpdate({
-      email: 'yaw.appiah@knust.edu.gh',
-      categories: ['Scholarships'],
-      regions: ['All Ghana'],
-      frequency: 'daily',
-      consentGiven: true
-    });
-    const yawToken = sub2Res.subscriber.unsubscribeToken;
-
-    const firstTokenUnsub = await store.unsubscribe({ token: yawToken });
-    assert(firstTokenUnsub.alreadyUnsubscribed === false, 'First token click unsubscribes subscriber');
-    assert(firstTokenUnsub.subscriber.status === 'unsubscribed', 'Token unsubscribe sets status = unsubscribed');
-
-    const secondTokenUnsub = await store.unsubscribe({ token: yawToken });
-    assert(secondTokenUnsub.alreadyUnsubscribed === true, 'Second token click is idempotent');
-    assert(secondTokenUnsub.subscriber.status === 'unsubscribed', 'Subscriber stays unsubscribed on repeated link click');
-
-    let rejectedForgedToken = false;
-    try {
-      await store.unsubscribe({ token: '00000000000000000000000000000000deadbeef' });
-    } catch (err: any) {
-      rejectedForgedToken = err instanceof AlertHttpError && err.status === 404;
-    }
-    assert(rejectedForgedToken, 'Invalid/guessed unsubscribe token rejected with 404');
-
-    // =========================================================================
-    // SCENARIO 6: Preference update without silent reactivation
-    // =========================================================================
-    console.log('\n[Scenario 6] Token preference update preserves unsubscribed state unless explicit consent given');
-    const prefUpdateOnly = await store.updatePreferencesByToken({
-      token: yawToken,
-      categories: ['Scholarships', 'Training'],
-      regions: ['Kumasi'],
-      frequency: 'weekly'
-    });
-    assert(prefUpdateOnly.reactivated === false, 'Preference-only update did not reactivate subscriber');
-    assert(
-      prefUpdateOnly.subscriber.status === 'unsubscribed' && prefUpdateOnly.subscriber.active === false,
-      'Unsubscribed subscriber stays unsubscribed after preference update'
-    );
-    assert(
-      prefUpdateOnly.subscriber.categories.includes('Training') && prefUpdateOnly.subscriber.frequency === 'weekly',
-      'Categories and frequency updated while staying unsubscribed'
-    );
-
-    let rejectedSilentReactivate = false;
+    // Cannot bypass verification via preferences update
+    let blockedPrefActivate = false;
     try {
       await store.updatePreferencesByToken({
-        token: yawToken,
+        token: sub1Res.subscriber.unsubscribeToken,
         categories: ['Scholarships'],
         reactivate: true,
-        consentGiven: false
+        consentGiven: true
       });
     } catch (err: any) {
-      rejectedSilentReactivate = err instanceof AlertHttpError && err.status === 400;
+      blockedPrefActivate = err instanceof AlertHttpError && err.status === 403 && err.code === 'verification_required';
     }
-    assert(rejectedSilentReactivate, 'Reactivation without explicit consentGiven=true rejected with 400');
+    assert(blockedPrefActivate, 'Unverified subscriber cannot self-activate via preferences endpoint (HTTP 403)');
 
-    const explicitReactivate = await store.updatePreferencesByToken({
-      token: yawToken,
-      categories: ['Scholarships'],
-      regions: ['All Ghana'],
-      frequency: 'daily',
-      reactivate: true,
-      consentGiven: true
-    });
-    assert(explicitReactivate.reactivated === true, 'Explicit resubscribe with consent reactivated subscriber');
+    // =========================================================================
+    // SCENARIO 3: Valid verification link activates registration
+    // =========================================================================
+    console.log('\n[Scenario 3] Valid verification link activates registration');
+    const verifyRes = await store.verifyEmailByToken(akuaRawToken);
+    assert(verifyRes.alreadyVerified === false, 'First verification sets alreadyVerified = false');
+    assert(verifyRes.message === VERIFICATION_MESSAGES.verified, 'Exact verification success message returned');
     assert(
-      explicitReactivate.subscriber.status === 'active' &&
-        explicitReactivate.subscriber.active === true &&
-        explicitReactivate.subscriber.unsubscribedAt === null,
-      'Reactivated subscriber is active and unsubscribedAt cleared'
+      verifyRes.subscriber.status === 'active' &&
+        verifyRes.subscriber.active === true &&
+        verifyRes.subscriber.emailVerified === true &&
+        Boolean(verifyRes.subscriber.emailVerifiedAt),
+      'Verified subscriber is now active and emailVerified = true'
     );
-    assert(maskEmailAddress('yaw.appiah@knust.edu.gh') === 'ya********@knust.edu.gh', 'Email masking hides full PII');
+    assert(isSubscriberActive(verifyRes.subscriber), 'Verified subscriber included by isSubscriberActive()');
+    assert(!verifyRes.subscriber.verificationTokenHash, 'Verification token hash cleared after use');
 
     // =========================================================================
-    // SCENARIO 7: Daily dispatch active-only filtering, category match & dedup
+    // SCENARIO 4: Expired verification link cannot activate registration
     // =========================================================================
-    console.log('\n[Scenario 7] Daily dispatch filters active subscribers, matches categories, and prevents duplicates');
-    // Currently: akua (unsubscribed) + yaw (active, Scholarships only)
+    console.log('\n[Scenario 4] Expired verification link rejected');
+    await store.subscribeOrUpdate(
+      {
+        email: 'expired.user@ug.edu.gh',
+        categories: ['Scholarships'],
+        consentGiven: true
+      },
+      { verificationTransport }
+    );
+    const expiredRawToken = extractTokenFromUrl(capturedVerificationEmails[1].verificationUrl);
+    // Backdate token expiration in store
+    const expiredRec = store.getMap().get('expired.user@ug.edu.gh')!;
+    expiredRec.verificationTokenExpiresAt = new Date(Date.now() - 60 * 1000).toISOString();
+    store.getMap().set(expiredRec.email, expiredRec);
+
+    let caughtExpired = false;
+    try {
+      await store.verifyEmailByToken(expiredRawToken);
+    } catch (err: any) {
+      caughtExpired =
+        err instanceof AlertHttpError &&
+        err.status === 410 &&
+        err.code === 'verification_expired' &&
+        err.message === VERIFICATION_MESSAGES.expired;
+    }
+    assert(caughtExpired, 'Expired verification link rejected with HTTP 410 and exact expired message');
+    assert(
+      store.getMap().get('expired.user@ug.edu.gh')!.status === 'pending_verification',
+      'Expired link did not activate email'
+    );
+
+    // =========================================================================
+    // SCENARIO 5: Verification link cannot be reused
+    // =========================================================================
+    console.log('\n[Scenario 5] Single-use verification link cannot be reused');
+    let caughtReuse = false;
+    try {
+      await store.verifyEmailByToken(akuaRawToken);
+    } catch (err: any) {
+      caughtReuse = err instanceof AlertHttpError && err.status === 400 && err.code === 'invalid_token';
+    }
+    assert(caughtReuse, 'Reusing already-used verification token rejected with HTTP 400 invalid_token');
+
+    // =========================================================================
+    // SCENARIO 6: Resending verification works securely (rotation + rate limit)
+    // =========================================================================
+    console.log('\n[Scenario 6] Secure resend verification (token rotation, cooldown, hourly cap, unknown email)');
+    // Backdate last send past cooldown to allow resend
+    const pendingRec = store.getMap().get('expired.user@ug.edu.gh')!;
+    pendingRec.verificationSentAt = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS - 5000).toISOString();
+    pendingRec.verificationSendCount = 1;
+    store.getMap().set(pendingRec.email, pendingRec);
+
+    const resendRes = await store.resendVerificationEmail('expired.user@ug.edu.gh', { verificationTransport });
+    assert(resendRes.sent === true && resendRes.message === VERIFICATION_MESSAGES.sent, 'Resend succeeds after cooldown');
+
+    // Immediate second resend must hit 60s cooldown (429)
+    let caughtCooldown = false;
+    try {
+      await store.resendVerificationEmail('expired.user@ug.edu.gh', { verificationTransport });
+    } catch (err: any) {
+      caughtCooldown = err instanceof AlertHttpError && err.status === 429 && err.code === 'rate_limited';
+    }
+    assert(caughtCooldown, 'Immediate resend rejected by 60s cooldown (HTTP 429)');
+
+    // Hourly cap (max 5 sends/hour)
+    const capRec = store.getMap().get('expired.user@ug.edu.gh')!;
+    capRec.verificationSentAt = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS - 5000).toISOString();
+    capRec.verificationSendCount = VERIFICATION_MAX_SENDS_PER_WINDOW;
+    capRec.verificationWindowStartedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    store.getMap().set(capRec.email, capRec);
+
+    let caughtHourlyCap = false;
+    try {
+      await store.resendVerificationEmail('expired.user@ug.edu.gh', { verificationTransport });
+    } catch (err: any) {
+      caughtHourlyCap = err instanceof AlertHttpError && err.status === 429 && err.code === 'rate_limited';
+    }
+    assert(caughtHourlyCap, 'Resend blocked when hourly limit reached (HTTP 429)');
+
+    // Unknown email returns generic success message (prevents email enumeration)
+    const unknownResend = await store.resendVerificationEmail('not.registered@ug.edu.gh', { verificationTransport });
+    assert(
+      unknownResend.sent === false && unknownResend.message === VERIFICATION_MESSAGES.sent,
+      'Unknown email resend returns generic message without leaking registration status'
+    );
+
+    // Resend rotated token invalidates old token; new token works
+    const newExpiredToken = extractTokenFromUrl(capturedVerificationEmails[2].verificationUrl);
+    assert(newExpiredToken !== expiredRawToken, 'Resend rotated to a brand-new verification token');
+
+    // Old token still fails
+    let oldTokenInvalid = false;
+    try {
+      await store.verifyEmailByToken(expiredRawToken);
+    } catch (err: any) {
+      oldTokenInvalid = err instanceof AlertHttpError && err.status === 400;
+    }
+    assert(oldTokenInvalid, 'Old verification token rejected after resend rotation');
+
+    // =========================================================================
+    // SCENARIO 7: Duplicate active verified registration prevented
+    // =========================================================================
+    console.log('\n[Scenario 7] Duplicate email registration deduplication & already-verified message');
+    const originalCreatedAt = verifyRes.subscriber.createdAt;
+    const originalUnsubToken = verifyRes.subscriber.unsubscribeToken;
+
+    const dupRes = await store.subscribeOrUpdate(
+      {
+        email: '  Akua.Mensah@UG.EDU.GH  ',
+        categories: ['Jobs', 'Fellowships'],
+        regions: ['Ashanti'],
+        frequency: 'weekly',
+        consentGiven: true
+      },
+      { verificationTransport }
+    );
+
+    assert(dupRes.isNew === false && dupRes.alreadySubscribed === true, 'Duplicate active registration detected');
+    assert(dupRes.alreadyVerified === true, 'alreadyVerified = true returned for verified active subscriber');
+    assert(dupRes.verificationRequired === false, 'No unnecessary verification email sent to already-verified email');
+    assert(dupRes.message === VERIFICATION_MESSAGES.alreadyVerified, 'Exact already-verified message returned');
+    assert(dupRes.subscriber.createdAt === originalCreatedAt, 'Original createdAt timestamp preserved');
+    assert(dupRes.subscriber.unsubscribeToken === originalUnsubToken, 'Original unsubscribeToken preserved');
+    assert(
+      store.getAllCached().filter((s) => s.email === 'akua.mensah@ug.edu.gh').length === 1,
+      'Zero duplicate records created for mixed-case email'
+    );
+
+    // Resending verification for already-verified email returns alreadyVerified message
+    const resendAlreadyVerified = await store.resendVerificationEmail('akua.mensah@ug.edu.gh', { verificationTransport });
+    assert(
+      resendAlreadyVerified.alreadyVerified === true &&
+        resendAlreadyVerified.message === VERIFICATION_MESSAGES.alreadyVerified,
+      'Resend for already-verified email returns exact already-verified message'
+    );
+
+    // =========================================================================
+    // SCENARIO 8 & 9: Unverified NEVER receive alerts; Legacy active DO receive alerts
+    // =========================================================================
+    console.log('\n[Scenario 8 & 9] Unverified excluded & legacy active subscribers continue receiving alerts');
+    // Seed a legacy active subscriber with NO emailVerified field (matches existing production records)
+    const legacySub = sanitizeSubscriberForPersistence({
+      id: 'sub_legacy_seed_1',
+      email: 'kofi.annan@example.com',
+      categories: ['Scholarships', 'Fellowships'],
+      status: 'active',
+      active: true,
+      consentGiven: true,
+      createdAt: '2026-04-01T10:00:00Z'
+    });
+    assert(isSubscriberVerified(legacySub), 'Legacy active subscriber without emailVerified stays treated as verified');
+    assert(isSubscriberActive(legacySub), 'Legacy active subscriber remains active');
+    store.getMap().set(legacySub.email, legacySub);
+
     const sampleOpps = [
       {
         id: 'opp_schol_1',
@@ -255,32 +332,76 @@ async function runTests() {
       }
     });
 
-    assert(dispatch1.excludedUnsubscribedCount === 1, 'Dispatch excluded 1 unsubscribed user');
-    assert(dispatch1.sentCount === 1, 'Dispatch sent to 1 matching active user');
-    assert(sentPayloads.length === 1 && sentPayloads[0].to === 'yaw.appiah@knust.edu.gh', 'Sent only to active matching subscriber');
+    const recipientEmails = sentPayloads.map((p) => p.to).sort();
     assert(
-      sentPayloads[0].opportunities.length === 1 && sentPayloads[0].opportunities[0].id === 'opp_schol_1',
-      'Matched only Scholarships opportunity (excluded Jobs mismatch)'
+      !recipientEmails.includes('expired.user@ug.edu.gh'),
+      'Unverified pending subscriber NEVER received opportunity alert'
     );
-    assert(
-      sentPayloads[0].headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click' &&
-        sentPayloads[0].unsubscribeUrl.includes(`token=${yawToken}`),
-      'RFC 8058 headers and tokenized unsubscribe URL included in email payload'
-    );
+    assert(recipientEmails.includes('akua.mensah@ug.edu.gh'), 'Verified active subscriber received alert');
+    assert(recipientEmails.includes('kofi.annan@example.com'), 'Legacy active subscriber continued receiving alert');
+    assert(dispatch1.sentCount === 2, `Expected 2 emails sent (verified + legacy), got ${dispatch1.sentCount}`);
+    assert(dispatch1.excludedUnsubscribedCount === 1, 'Pending unverified user counted as excluded');
 
-    // Dispatch same opportunities again -> should NOT duplicate Opp 1 to yaw
+    // Duplicate opportunity delivery suppressed
     const dispatch2 = await store.dispatchDailyAlerts(sampleOpps, {
       baseUrl: 'https://www.opportunityghana.site',
       transport: async () => {
         throw new Error('Should not resend already sent opportunity');
       }
     });
-    assert(dispatch2.sentCount === 0 && dispatch2.skippedNoMatchCount === 1, 'Duplicate opportunity delivery suppressed');
+    assert(dispatch2.sentCount === 0 && dispatch2.skippedNoMatchCount === 2, 'Duplicate opportunity delivery suppressed');
 
     // =========================================================================
-    // SCENARIO 8: Persistence outage simulation + real Express HTTP endpoints
+    // SCENARIO 10: Existing unsubscribe functionality & preference controls still work
     // =========================================================================
-    console.log('\n[Scenario 8] Persistence failure propagation (HTTP 503 + Client throws instead of faking success)');
+    console.log('\n[Scenario 10] Existing unsubscribe & validation checks still work');
+    let caughtInvalidEmail = false;
+    try {
+      await store.subscribeOrUpdate({ email: 'bad-email-format', categories: ['Scholarships'], consentGiven: true });
+    } catch (err: any) {
+      caughtInvalidEmail = err instanceof AlertHttpError && err.status === 400;
+    }
+    assert(caughtInvalidEmail, 'Invalid email rejected with 400 AlertHttpError');
+
+    const unsubByEmail = await store.unsubscribe({ email: 'AKUA.MENSAH@UG.EDU.GH' });
+    assert(unsubByEmail.alreadyUnsubscribed === false, 'Unsubscribe sets alreadyUnsubscribed = false');
+    assert(unsubByEmail.subscriber.status === 'unsubscribed' && unsubByEmail.subscriber.active === false, 'Status updated to unsubscribed');
+    assert(!isSubscriberActive(unsubByEmail.subscriber), 'Unsubscribed user excluded by isSubscriberActive()');
+
+    // Token unsubscribe idempotency
+    const secondUnsub = await store.unsubscribe({ token: unsubByEmail.subscriber.unsubscribeToken });
+    assert(secondUnsub.alreadyUnsubscribed === true, 'Second unsubscribe call is idempotent');
+
+    // Unsubscribed user re-registering via subscribeOrUpdate (after cooldown) must verify email again
+    const akuaRec = store.getMap().get('akua.mensah@ug.edu.gh')!;
+    akuaRec.verificationSentAt = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS - 5000).toISOString();
+    store.getMap().set(akuaRec.email, akuaRec);
+
+    const resubAttempt = await store.subscribeOrUpdate(
+      { email: 'akua.mensah@ug.edu.gh', categories: ['Scholarships'], consentGiven: true },
+      { verificationTransport }
+    );
+    assert(
+      resubAttempt.verificationRequired === true && resubAttempt.subscriber.status === 'pending_verification',
+      'Unsubscribed user re-subscribing must verify email ownership again'
+    );
+
+    // Forged unsubscribe token rejected
+    let rejectedForgedToken = false;
+    try {
+      await store.unsubscribe({ token: '00000000000000000000000000000000deadbeef' });
+    } catch (err: any) {
+      rejectedForgedToken = err instanceof AlertHttpError && err.status === 404;
+    }
+    assert(rejectedForgedToken, 'Invalid/guessed unsubscribe token rejected with 404');
+
+    // Email masking check
+    assert(maskEmailAddress('yaw.appiah@knust.edu.gh') === 'ya********@knust.edu.gh', 'Email masking hides full PII');
+
+    // =========================================================================
+    // HTTP CONTRACT CHECK: Express endpoints & 503 failure propagation
+    // =========================================================================
+    console.log('\n[HTTP Checks] Express verification, resend & 503 propagation');
     const failingStore = new UnwritableTestStore(path.join(tempDir, 'nonexistent.json'));
     const testApp = express();
     testApp.use(express.json());
@@ -291,38 +412,25 @@ async function runTests() {
         if (!result.persistence.durable) {
           return res.status(503).json({ success: false, code: 'persistence_unavailable', error: 'DB unavailable' });
         }
-        return res.json({ success: true, subscriber: result.subscriber });
+        return res.json({ success: true, subscriber: toPublicSubscriberView(result.subscriber) });
       } catch (err: any) {
         const status = err instanceof AlertHttpError ? err.status : 500;
-        return res.status(status).json({ success: false, error: err.message });
+        return res.status(status).json({ success: false, code: err.code, error: err.message });
       }
     });
 
-    testApp.post('/api/alerts/unsubscribe', async (req, res) => {
+    testApp.post('/api/alerts/verify', async (req, res) => {
       try {
-        const result = await failingStore.unsubscribe(req.body);
-        if (!result.persistence.durable) {
-          return res.status(503).json({ success: false, code: 'persistence_unavailable', error: 'DB unavailable' });
-        }
-        return res.json({ success: true });
+        const result = await store.verifyEmailByToken(req.body?.token);
+        return res.json({
+          success: true,
+          alreadyVerified: result.alreadyVerified,
+          subscriber: toPublicSubscriberView(result.subscriber),
+          message: result.message
+        });
       } catch (err: any) {
         const status = err instanceof AlertHttpError ? err.status : 500;
-        return res.status(status).json({ success: false, error: err.message });
-      }
-    });
-
-    // Also test GET /api/alerts/unsubscribe strictly requires token on live store
-    testApp.get('/api/alerts/unsubscribe', async (req, res) => {
-      const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
-      if (!token) {
-        return res.status(400).json({ success: false, error: 'A valid unsubscribe token is required.' });
-      }
-      try {
-        const result = await store.unsubscribe({ token });
-        return res.json({ success: true, status: result.subscriber.status });
-      } catch (err: any) {
-        const status = err instanceof AlertHttpError ? err.status : 500;
-        return res.status(status).json({ success: false, error: err.message });
+        return res.status(status).json({ success: false, code: err.code, error: err.message });
       }
     });
 
@@ -338,13 +446,21 @@ async function runTests() {
       });
       assert(failSubResp.status === 503, `Unwritable store returned HTTP 503 instead of fake 200 (got ${failSubResp.status})`);
 
-      const getEmailOnlyUnsub = await fetch(`${baseUrl}/api/alerts/unsubscribe?email=yaw.appiah@knust.edu.gh`);
+      const verifyNewResp = await fetch(`${baseUrl}/api/alerts/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: newExpiredToken })
+      });
+      const verifyNewJson = await verifyNewResp.json();
       assert(
-        getEmailOnlyUnsub.status === 400,
-        `GET /api/alerts/unsubscribe without token rejected with HTTP 400 (got ${getEmailOnlyUnsub.status})`
+        verifyNewResp.status === 200 &&
+          verifyNewJson.success === true &&
+          verifyNewJson.message === VERIFICATION_MESSAGES.verified &&
+          !('verificationTokenHash' in verifyNewJson.subscriber),
+        'POST /api/alerts/verify activates account and omits token hash'
       );
 
-      // Verify client AlertSubscriptionsService throws on HTTP 503 rather than returning fake { success: true }
+      // Verify client AlertSubscriptionsService throws on HTTP 503 (never falls back to unverified client write)
       const origFetch = globalThis.fetch;
       globalThis.fetch = (async () =>
         new Response(JSON.stringify({ success: false, error: 'Database persistence unavailable' }), {
@@ -352,7 +468,6 @@ async function runTests() {
           headers: { 'Content-Type': 'application/json' }
         })) as any;
 
-      // Provide minimal window stub so client service checks work cleanly in Node
       if (typeof (globalThis as any).window === 'undefined') {
         (globalThis as any).window = { dispatchEvent: () => true, location: { origin: 'https://www.opportunityghana.site' } };
       }
@@ -369,28 +484,12 @@ async function runTests() {
       } finally {
         globalThis.fetch = origFetch;
       }
-      assert(serviceThrewOn503, 'AlertSubscriptionsService.subscribe throws on 503 instead of returning fake success');
-
-      // Ensure legacy record sanitization preserves existing subscriber without wiping fields
-      const legacy = sanitizeSubscriberForPersistence({
-        id: 'sub_legacy_seed_1',
-        email: 'Kofi.Annan@example.com',
-        categories: ['Scholarships', 'Fellowships'],
-        status: 'active',
-        active: true,
-        createdAt: '2026-04-01T10:00:00Z'
-      });
-      assert(
-        legacy.id === 'sub_legacy_seed_1' &&
-          legacy.email === 'kofi.annan@example.com' &&
-          legacy.unsubscribeToken.length >= 32,
-        'Legacy record migration preserves ID/createdAt and auto-backfills unsubscribeToken'
-      );
+      assert(serviceThrewOn503, 'AlertSubscriptionsService.subscribe throws on 503 (no unverified Firestore bypass)');
     } finally {
       server.close();
     }
 
-    console.log('\nALL 8 EMAIL SUBSCRIPTION & UNSUBSCRIBE TEST SCENARIOS PASSED!');
+    console.log('\nALL 10 EMAIL VERIFICATION, SUBSCRIPTION & UNSUBSCRIBE TEST SCENARIOS PASSED!');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

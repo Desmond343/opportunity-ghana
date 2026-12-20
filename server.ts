@@ -16,7 +16,9 @@ import {
   resolveAppBaseUrl,
   buildUnsubscribeUrl,
   maskEmailAddress,
-  sanitizeSubscriberForPersistence
+  sanitizeSubscriberForPersistence,
+  toPublicSubscriberView,
+  toAdminSubscriberView
 } from './server/alertsStore.ts';
 import { extractSourceContent } from './server/aiExtraction.ts';
 import { createGoogleSheetsRouter } from './server/googleSheetsRouter.ts';
@@ -1520,13 +1522,18 @@ app.post('/api/alerts/subscribe', async (req, res) => {
       });
     }
 
-    // Auto-sync to connected Google Sheets (await safely if connected so serverless doesn't drop it)
-    await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
+    // Only auto-sync verified, active subscribers to connected Google Sheets
+    if (isSubscriberActive(result.subscriber)) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
+    }
 
     return res.json({
       success: true,
-      subscriber: result.subscriber,
+      subscriber: toPublicSubscriberView(result.subscriber),
       alreadySubscribed: result.alreadySubscribed,
+      alreadyVerified: result.alreadyVerified,
+      verificationRequired: result.verificationRequired,
+      emailSent: result.emailSent,
       reactivated: result.reactivated,
       isNew: result.isNew,
       preferencesOnly: result.preferencesOnly,
@@ -1539,6 +1546,128 @@ app.post('/api/alerts/subscribe', async (req, res) => {
     }
     console.error('Error subscribing email to alerts:', err);
     return res.status(500).json({ success: false, error: 'Failed to save alert subscription. Please try again.' });
+  }
+});
+
+// 1a. PUBLIC: Verify email ownership via time-limited single-use token (GET link click or POST)
+app.get('/api/alerts/verify', async (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  const wantsJson =
+    req.query.format === 'json' ||
+    (req.headers.accept && req.headers.accept.includes('application/json') && !req.headers.accept.includes('text/html'));
+
+  if (!token) {
+    if (wantsJson) {
+      return res.status(400).json({ success: false, code: 'invalid_token', error: 'This verification link is invalid or has already been used. Request a new verification email.' });
+    }
+    return res.redirect('/alerts?action=verify&status=invalid');
+  }
+
+  try {
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+    const result = await alertsStore.verifyEmailByToken(token, { authToken, baseUrl });
+
+    if (!result.persistence.durable) {
+      if (wantsJson) {
+        return res.status(503).json({
+          success: false,
+          code: 'persistence_unavailable',
+          error: 'Unable to activate your subscription right now. Please try again in a moment.'
+        });
+      }
+      return res.redirect('/alerts?action=verify&status=error');
+    }
+
+    if (isSubscriberActive(result.subscriber)) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
+    }
+
+    if (wantsJson) {
+      return res.json({
+        success: true,
+        alreadyVerified: result.alreadyVerified,
+        subscriber: toPublicSubscriberView(result.subscriber),
+        message: result.message
+      });
+    }
+
+    const statusParam = result.alreadyVerified ? 'already_verified' : 'verified';
+    return res.redirect(`/alerts?action=verify&status=${statusParam}`);
+  } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      if (wantsJson) {
+        return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+      }
+      const statusParam = err.code === 'verification_expired' ? 'expired' : 'invalid';
+      return res.redirect(`/alerts?action=verify&status=${statusParam}`);
+    }
+    console.error('Error verifying alert email:', err);
+    if (wantsJson) {
+      return res.status(500).json({ success: false, error: 'Failed to verify email address.' });
+    }
+    return res.redirect('/alerts?action=verify&status=error');
+  }
+});
+
+app.post('/api/alerts/verify', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+
+    const result = await alertsStore.verifyEmailByToken(token, { authToken, baseUrl });
+
+    if (!result.persistence.durable) {
+      return res.status(503).json({
+        success: false,
+        code: 'persistence_unavailable',
+        error: 'Unable to activate your subscription right now. Please try again in a moment.'
+      });
+    }
+
+    if (isSubscriberActive(result.subscriber)) {
+      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      alreadyVerified: result.alreadyVerified,
+      subscriber: toPublicSubscriberView(result.subscriber),
+      message: result.message
+    });
+  } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
+    console.error('Error verifying alert email:', err);
+    return res.status(500).json({ success: false, error: 'Failed to verify email address.' });
+  }
+});
+
+// 1a-ii. PUBLIC: Rate-limited resend verification email
+app.post('/api/alerts/resend-verification', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const email = typeof body.email === 'string' ? body.email : '';
+    const authToken = extractBearerToken(req);
+    const baseUrl = getRequestBaseUrl(req);
+
+    const result = await alertsStore.resendVerificationEmail(email, { authToken, baseUrl });
+
+    return res.json({
+      success: true,
+      sent: result.sent,
+      alreadyVerified: result.alreadyVerified,
+      message: result.message
+    });
+  } catch (err: any) {
+    if (err instanceof AlertHttpError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
+    console.error('Error resending verification email:', err);
+    return res.status(500).json({ success: false, error: 'Failed to resend verification email. Please try again.' });
   }
 });
 
@@ -1801,7 +1930,7 @@ app.get('/api/admin/alerts/subscribers', verifyAdminAuth, async (req, res) => {
     const limit = Math.max(1, Math.min(2000, parseInt((req.query.limit as string) || '25', 10)));
     const filteredTotal = all.length;
     const totalPages = Math.ceil(filteredTotal / limit) || 1;
-    const paginated = all.slice((page - 1) * limit, page * limit);
+    const paginated = all.slice((page - 1) * limit, page * limit).map((s) => toAdminSubscriberView(s));
 
     return res.json({
       success: true,
@@ -1961,7 +2090,7 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
           index + 1,
           s.id,
           s.email,
-          isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
+          s.status === 'pending_verification' ? 'Pending Verification' : isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
           has(/scholarship/i),
           has(/grant/i),
           has(/job/i),
@@ -2009,7 +2138,7 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
         'No.': index + 1,
         'Subscriber ID': s.id || '',
         'Email Address': s.email || '',
-        'Status': isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
+        'Status': s.status === 'pending_verification' ? 'Pending Verification' : isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
         'Target Categories': cats,
         'Target Regions': regs,
         'Dispatch Frequency': (s.frequency || 'Daily').toUpperCase(),

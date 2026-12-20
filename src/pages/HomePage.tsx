@@ -145,9 +145,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         consentGiven: true
       });
       setAlertSuccess(true);
-      setAlertSuccessMessage(res.message || '✓ Thank you! You will receive verified opportunity alerts directly.');
-      setAlertEmail('');
-      alertTimerRef.current = setTimeout(() => setAlertSuccess(false), 6000);
+      setAlertSuccessMessage(
+        res.message || 'A verification email has been sent. Please check your inbox to complete registration.'
+      );
+      if (!res.verificationRequired) {
+        setAlertEmail('');
+      }
+      alertTimerRef.current = setTimeout(() => setAlertSuccess(false), 10000);
     } catch (err: any) {
       setAlertErrorMessage(err?.message || 'Failed to register alert email. Please try again.');
     } finally {
