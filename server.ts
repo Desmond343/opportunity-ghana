@@ -29,14 +29,16 @@ import { VERIFIED_REAL_SCHOLARSHIPS } from './src/data/verifiedOpportunities.ts'
 import { VERIFIED_REAL_JOBS_AND_INTERNSHIPS } from './src/data/verifiedJobsAndInternships.ts';
 import { VERIFIED_REAL_COMPETITIONS } from './src/data/verifiedCompetitions.ts';
 import { VERIFIED_EXPANDED_OPPORTUNITIES } from './src/data/verifiedExpandedOpportunities.ts';
-import { VERIFIED_REAL_RESOURCES } from './src/data/verifiedResources.ts';
+import { GLOBAL_OPPORTUNITIES } from './src/data/globalOpportunities.ts';
+import { ALL_VERIFIED_INITIAL_RESOURCES } from './src/data/verifiedAllResources.ts';
 import * as XLSX from 'xlsx';
 
 const ALL_VERIFIED_INITIAL = [
   ...VERIFIED_REAL_SCHOLARSHIPS,
   ...VERIFIED_REAL_JOBS_AND_INTERNSHIPS,
   ...VERIFIED_REAL_COMPETITIONS,
-  ...VERIFIED_EXPANDED_OPPORTUNITIES
+  ...VERIFIED_EXPANDED_OPPORTUNITIES,
+  ...GLOBAL_OPPORTUNITIES
 ];
 
 const app = express();
@@ -1123,8 +1125,13 @@ app.get('/api/resources', async (req, res) => {
       }
     }
   }
-  for (const verified of VERIFIED_REAL_RESOURCES) {
-    const exists = merged.some(m => m.id === verified.id || m.slug === verified.slug);
+  for (const verified of ALL_VERIFIED_INITIAL_RESOURCES) {
+    const vUrl = (verified.enrollmentUrl || '').trim().toLowerCase().replace(/\/+$/, '');
+    const exists = merged.some(m =>
+      m.id === verified.id ||
+      m.slug === verified.slug ||
+      (vUrl && (m.enrollmentUrl || '').trim().toLowerCase().replace(/\/+$/, '') === vUrl)
+    );
     if (!exists) {
       merged.push(verified);
     }

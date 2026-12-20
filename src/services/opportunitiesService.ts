@@ -9,6 +9,7 @@ import { VERIFIED_REAL_SCHOLARSHIPS } from '../data/verifiedOpportunities';
 import { VERIFIED_REAL_JOBS_AND_INTERNSHIPS } from '../data/verifiedJobsAndInternships';
 import { VERIFIED_REAL_COMPETITIONS } from '../data/verifiedCompetitions';
 import { VERIFIED_EXPANDED_OPPORTUNITIES } from '../data/verifiedExpandedOpportunities';
+import { GLOBAL_OPPORTUNITIES } from '../data/globalOpportunities';
 import { InstitutionsService } from './institutionsService';
 import { Institution } from '../types/institution';
 import { ensureUniqueOpportunityImages } from '../utils/cardBackgrounds';
@@ -224,6 +225,15 @@ export function matchesCategory(o: Opportunity, category?: string): boolean {
     );
   }
 
+  if (cat === 'volunteering') {
+    return (
+      oCat === 'volunteering' ||
+      subcat.includes('volunteer') ||
+      tags.includes('volunteering') ||
+      /\b(volunteer|volunteering|unv|au-yvc|nyvp)\b/i.test(text)
+    );
+  }
+
   return false;
 }
 
@@ -231,7 +241,8 @@ export const ALL_VERIFIED_INITIAL_OPPORTUNITIES: Opportunity[] = [
   ...VERIFIED_REAL_SCHOLARSHIPS,
   ...VERIFIED_REAL_JOBS_AND_INTERNSHIPS,
   ...VERIFIED_REAL_COMPETITIONS,
-  ...VERIFIED_EXPANDED_OPPORTUNITIES
+  ...VERIFIED_EXPANDED_OPPORTUNITIES,
+  ...GLOBAL_OPPORTUNITIES
 ];
 
 const VERIFIED_BY_ID_MAP = new Map<string, Opportunity>();

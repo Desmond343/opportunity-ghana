@@ -4,7 +4,8 @@ import { sanitizeForFirestore } from './firebase/firestoreService';
 import { auth } from './firebase/authService';
 import { FirebaseStorageService, validateImageFile } from './firebase/storageService';
 import { AuditService } from './auditService';
-import { VERIFIED_REAL_RESOURCES } from '../data/verifiedResources';
+import { ALL_VERIFIED_INITIAL_RESOURCES, LEGACY_RESOURCE_ID_MAP } from '../data/verifiedAllResources';
+export { LEGACY_RESOURCE_ID_MAP };
 import { ensureUniqueCourseImages } from '../utils/cardBackgrounds';
 import {
   collection,
@@ -22,39 +23,30 @@ import {
 
 const LOCAL_STORAGE_KEY = 'opp_gh_resources_store';
 
-// Legacy ID canonical aliases mapping: maps any historic or variant resource IDs to canonical identifiers
-export const LEGACY_RESOURCE_ID_MAP: Record<string, string> = {
-  'res-cisco-intro-cybersecurity': 'course-cisco-intro-cybersecurity',
-  'res-yale-financial-markets': 'course-yale-financial-markets',
-  'res-aws-cloud-practitioner': 'course-aws-cloud-practitioner',
-  'res-openlearn-leadership': 'course-openlearn-leadership',
-  'res-google-data-analytics': 'res-google-data-analytics-cert',
-  'res-google-cybersecurity': 'res-google-cybersecurity-cert',
-  'res-google-project-management': 'res-google-project-management-cert',
-  'course-google-data-analytics': 'res-google-data-analytics-cert',
-  'course-google-cybersecurity': 'res-google-cybersecurity-cert',
-  'course-google-project-management': 'res-google-project-management-cert'
-};
-
 /**
- * Deduplicates an array of resources by canonical ID and by canonical slug.
+ * Deduplicates an array of resources by canonical ID, canonical slug, and normalized enrollment URL.
  * Ensures that no duplicate records or non-unique React keys ever emerge.
  */
 export function deduplicateResources(items: Resource[]): Resource[] {
   const seenIds = new Set<string>();
   const seenSlugs = new Set<string>();
+  const seenUrls = new Set<string>();
   const result: Resource[] = [];
 
   for (const item of items) {
     if (!item || !item.id) continue;
     const canonicalId = LEGACY_RESOURCE_ID_MAP[item.id] || item.id;
     const cleanItem = canonicalId !== item.id ? { ...item, id: canonicalId } : item;
+    const normSlug = (cleanItem.slug || '').trim().toLowerCase();
+    const normUrl = (cleanItem.enrollmentUrl || '').trim().toLowerCase().replace(/\/+$/, '');
 
     if (seenIds.has(cleanItem.id)) continue;
-    if (cleanItem.slug && seenSlugs.has(cleanItem.slug)) continue;
+    if (normSlug && seenSlugs.has(normSlug)) continue;
+    if (normUrl && seenUrls.has(normUrl)) continue;
 
     seenIds.add(cleanItem.id);
-    if (cleanItem.slug) seenSlugs.add(cleanItem.slug);
+    if (normSlug) seenSlugs.add(normSlug);
+    if (normUrl) seenUrls.add(normUrl);
     result.push(cleanItem);
   }
 
@@ -63,7 +55,7 @@ export function deduplicateResources(items: Resource[]): Resource[] {
 
 function getStoredResources(): Resource[] {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-    return ensureUniqueCourseImages(deduplicateResources([...VERIFIED_REAL_RESOURCES]));
+    return ensureUniqueCourseImages(deduplicateResources([...ALL_VERIFIED_INITIAL_RESOURCES]));
   }
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -89,7 +81,7 @@ function getStoredResources(): Resource[] {
     // Refresh existing items with newest verified curriculum fields (whatYouWillLearn, whoIsThisFor, costType, etc.)
     const verifiedIdMap = new Map<string, Resource>();
     const verifiedSlugMap = new Map<string, Resource>();
-    for (const v of VERIFIED_REAL_RESOURCES) {
+    for (const v of ALL_VERIFIED_INITIAL_RESOURCES) {
       verifiedIdMap.set(v.id, v);
       if (v.slug) verifiedSlugMap.set(v.slug, v);
     }
@@ -111,7 +103,7 @@ function getStoredResources(): Resource[] {
     const existingIds = new Set(list.map(r => r.id));
     const existingSlugs = new Set(list.map(r => r.slug).filter(Boolean));
     let hasNew = false;
-    for (const verified of VERIFIED_REAL_RESOURCES) {
+    for (const verified of ALL_VERIFIED_INITIAL_RESOURCES) {
       if (!existingIds.has(verified.id) && !existingSlugs.has(verified.slug)) {
         list.push(verified);
         existingIds.add(verified.id);
@@ -130,7 +122,7 @@ function getStoredResources(): Resource[] {
   } catch (e) {
     console.error('Failed to load local resources storage', e);
   }
-  return ensureUniqueCourseImages(deduplicateResources([...VERIFIED_REAL_RESOURCES]));
+  return ensureUniqueCourseImages(deduplicateResources([...ALL_VERIFIED_INITIAL_RESOURCES]));
 }
 
 function saveStoredResources(items: Resource[]) {
@@ -181,7 +173,7 @@ export const ResourcesService = {
           const remoteIds = new Set(mappedResults.map((r: Resource) => r.id));
           const remoteSlugs = new Set(mappedResults.map((r: Resource) => r.slug).filter(Boolean));
           const merged = [...mappedResults];
-          for (const v of VERIFIED_REAL_RESOURCES) {
+          for (const v of ALL_VERIFIED_INITIAL_RESOURCES) {
             if (!remoteIds.has(v.id) && !remoteSlugs.has(v.slug)) {
               merged.push(v);
               remoteIds.add(v.id);

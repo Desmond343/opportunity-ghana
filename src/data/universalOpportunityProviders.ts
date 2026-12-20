@@ -2,10 +2,71 @@ import {
   VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS,
   OfficialScholarshipProviderSeed
 } from './scholarshipProviders';
+import { GLOBAL_OPPORTUNITIES } from './globalOpportunities';
+import type { Opportunity } from '../types/database';
 
-const NOW = '2026-12-01T00:00:00.000Z';
+const NOW = '2026-12-19T00:00:00.000Z';
 
-export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: OfficialScholarshipProviderSeed[] = [
+function inferProviderType(opp: Opportunity): OfficialScholarshipProviderSeed['providerType'] {
+  const text = `${opp.organizationName || ''} ${opp.category} ${opp.subcategory || ''} ${opp.fundingType || ''}`.toLowerCase();
+  if (/embassy|bilateral|fcdo|fulbright|daad|eiffel|turkiye|gks|ireland|swiss/.test(text)) return 'bilateral';
+  if (/united nations|\bun\b|unv|who\b|wto\b|imf\b|world bank|afdb|african union|cern|international|commonwealth/.test(text)) return 'international';
+  if (/university|college|institute|school|eth zurich|tu delft|cmu|alu|harvard|mit|nus|oxford|cambridge|stanford|toronto|qatar/.test(text)) return 'university';
+  if (/foundation|trust|fund\b|gates|mastercard|mo ibrahim|tony elumelu|pollination|roddenberry|awdf|acumen|obama|rotary|schwarzman/.test(text)) return 'foundation';
+  if (/government|ministry|national|getfund|secretariat|ghana\s+education|gea|neip|nyvp/.test(text)) return 'government';
+  if (/google|microsoft|ibm|amazon|aws|cisco|ecobank|mtn|unilever|pwc|deloitte|techstars|y combinator|antler|meta|nvidia|stripe/.test(text)) return 'corporate';
+  return 'ngo';
+}
+
+function mapOpportunityToProviderSeed(opp: Opportunity): OfficialScholarshipProviderSeed {
+  const url = opp.officialApplicationUrl || opp.applicationUrl || '';
+  const sourceUrl = opp.sourceUrl || url;
+  const providerType = inferProviderType(opp);
+  const category = opp.subcategory === 'Volunteering' ? 'Volunteering' : opp.category;
+  const deadlineRaw = (opp.deadline || '').trim();
+  const isIsoDate = /^\d{4}-\d{2}-\d{2}/.test(deadlineRaw);
+
+  return {
+    title: opp.title,
+    slug: `${opp.slug}-provider`,
+    providerName: opp.organizationName || opp.title,
+    providerType,
+    category,
+    subcategory: opp.subcategory,
+    studyLevel: opp.studyLevel || opp.educationLevel || 'All Levels',
+    fieldOfStudy: opp.fieldOfStudy || 'All Fields',
+    description: opp.description,
+    location: opp.location || opp.country || 'International',
+    country: opp.country || opp.destinationCountry || 'International',
+    destinationCountry: opp.destinationCountry,
+    region: opp.region,
+    ghanaEligibilityConfirmed: opp.isGhanaEligible !== false,
+    ghanaEligibilityStatus: opp.isGhanaEligible === false ? 'Not Eligible' : 'Confirmed',
+    eligibilityDescription: opp.nationality || 'Eligible to Ghanaian citizens meeting programme criteria.',
+    eligibleCountries: opp.eligibleCountries,
+    fundingType: opp.fundingType || 'See Official Portal',
+    fundingDetails: opp.benefits?.join(' • ') || opp.fundingType || 'Refer to official provider guidelines.',
+    benefits: opp.benefits || [],
+    requirements: opp.requirements || [],
+    openingDate: opp.openingDate,
+    deadline: opp.deadline || 'Deadline Not Specified',
+    isDeadlineVerified: isIsoDate && opp.verificationStatus === 'verified',
+    academicYear: opp.lastCycleYear || '2026/2027',
+    officialApplicationUrl: url,
+    applicationInstructions: opp.applicationInstructions || 'Apply through the official provider portal.',
+    sourceName: opp.sourceName || opp.organizationName || opp.title,
+    sourceUrl,
+    sourceTier:
+      providerType === 'government' || providerType === 'bilateral'
+        ? 'tier2_government_education'
+        : 'tier1_official_provider',
+    sourceLastChecked: opp.lastVerifiedAt || NOW,
+    isImageVerified: Boolean(opp.imageUrl),
+    imageUrl: opp.imageUrl
+  };
+}
+
+const BASE_PROVIDERS: OfficialScholarshipProviderSeed[] = [
   ...VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS,
   {
     title: 'Tony Elumelu Foundation Entrepreneurship Programme',
@@ -104,4 +165,26 @@ export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: OfficialScholarshipProvid
     isImageVerified: true,
     imageUrl: '/images/ghana_student_workspace.jpg'
   }
+];
+
+const EXISTING_PROVIDER_URLS = new Set(
+  BASE_PROVIDERS.map(p => p.officialApplicationUrl.trim().toLowerCase().replace(/\/+$/, ''))
+);
+const EXISTING_PROVIDER_SLUGS = new Set(BASE_PROVIDERS.map(p => p.slug.toLowerCase()));
+
+const EXPANDED_GLOBAL_PROVIDERS: OfficialScholarshipProviderSeed[] = GLOBAL_OPPORTUNITIES
+  .map(mapOpportunityToProviderSeed)
+  .filter(seed => {
+    const normUrl = seed.officialApplicationUrl.trim().toLowerCase().replace(/\/+$/, '');
+    if (!normUrl || !normUrl.startsWith('http')) return false;
+    if (EXISTING_PROVIDER_URLS.has(normUrl)) return false;
+    if (EXISTING_PROVIDER_SLUGS.has(seed.slug.toLowerCase())) return false;
+    EXISTING_PROVIDER_URLS.add(normUrl);
+    EXISTING_PROVIDER_SLUGS.add(seed.slug.toLowerCase());
+    return true;
+  });
+
+export const VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS: OfficialScholarshipProviderSeed[] = [
+  ...BASE_PROVIDERS,
+  ...EXPANDED_GLOBAL_PROVIDERS
 ];
