@@ -103,7 +103,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       // Safety timeout to ensure authInitialized never gets stuck
       const timer = setTimeout(() => {
         setAuthInitialized(true);
-      }, 3000);
+      }, 4000);
 
       const unsubscribe = FirebaseAuthService.onAuthChanged(async (fbUser) => {
         setFirebaseUser(fbUser);
@@ -114,38 +114,63 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             email: fbUser.email || '',
             photoURL: fbUser.photoURL || undefined,
             role: 'user',
-            location: 'Accra, Ghana',
+            location: 'Ghana',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
 
           try {
-            // Read custom claims from Firebase ID Token
-            const tokenResult = await fbUser.getIdTokenResult();
-            const userClaims = tokenResult.claims || {};
-            setClaims(userClaims);
+            let userClaims: Record<string, any> = {};
+            try {
+              const tokenResult = await fbUser.getIdTokenResult();
+              userClaims = tokenResult.claims || {};
+              setClaims(userClaims);
+            } catch (claimErr) {
+              console.warn('[Opportunity Ghana] Non-blocking Auth claim read notice:', claimErr);
+            }
 
             const profile = await FirebaseAuthService.getUserProfile(fbUser.uid);
-            const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role || currentUser?.role);
 
-            if (profile) {
-              setCurrentUser({
+            setCurrentUser((prev) => {
+              const sameUserPrev = prev && prev.id === fbUser.uid ? prev : null;
+              const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role || sameUserPrev?.role);
+
+              if (profile) {
+                return {
+                  ...fallbackUser,
+                  ...(sameUserPrev || {}),
+                  ...profile,
+                  id: fbUser.uid,
+                  name:
+                    profile.name ||
+                    (profile as unknown as { displayName?: string; fullName?: string }).displayName ||
+                    (profile as unknown as { fullName?: string }).fullName ||
+                    sameUserPrev?.name ||
+                    fallbackUser.name,
+                  email: profile.email || fallbackUser.email,
+                  role: verifiedRole
+                };
+              }
+
+              // Preserve richer in-memory signup/cached fields for the same UID while profile sync finishes
+              if (sameUserPrev) {
+                return {
+                  ...fallbackUser,
+                  ...sameUserPrev,
+                  id: fbUser.uid,
+                  email: fbUser.email || sameUserPrev.email,
+                  role: verifiedRole
+                };
+              }
+
+              return {
                 ...fallbackUser,
-                ...profile,
-                id: fbUser.uid,
-                name: profile.name || (profile as unknown as { displayName?: string; fullName?: string }).displayName || (profile as unknown as { fullName?: string }).fullName || fallbackUser.name,
-                email: profile.email || fallbackUser.email,
                 role: verifiedRole
-              });
-            } else {
-              setCurrentUser({
-                ...fallbackUser,
-                role: verifiedRole
-              });
-            }
+              };
+            });
           } catch (err) {
-            console.warn('[Opportunity Ghana] Auth claim evaluation notice:', err);
-            setCurrentUser((prev) => prev || fallbackUser);
+            console.warn('[Opportunity Ghana] Auth state evaluation notice:', err);
+            setCurrentUser((prev) => (prev && prev.id === fbUser.uid ? prev : fallbackUser));
           } finally {
             clearTimeout(timer);
             setAuthInitialized(true);
@@ -179,20 +204,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setClaims(userClaims);
 
       const profile = await FirebaseAuthService.getUserProfile(activeUser.uid);
-      const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role || currentUser?.role);
 
-      setCurrentUser(prev => {
-        if (!prev) return prev;
+      let isAuthorized = false;
+      setCurrentUser((prev) => {
+        const sameUserPrev = prev && prev.id === activeUser.uid ? prev : null;
+        const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role || sameUserPrev?.role);
+        isAuthorized = verifiedRole === 'admin' || verifiedRole === 'editor';
+        if (!sameUserPrev) return prev;
         return {
-          ...prev,
+          ...sameUserPrev,
           ...(profile || {}),
-          name: profile?.name || prev.name || activeUser.displayName || activeUser.email?.split('@')[0] || 'Opportunity Seeker',
-          email: profile?.email || prev.email || activeUser.email || '',
+          name: profile?.name || sameUserPrev.name || activeUser.displayName || activeUser.email?.split('@')[0] || 'Opportunity Seeker',
+          email: profile?.email || sameUserPrev.email || activeUser.email || '',
           role: verifiedRole
         };
       });
 
-      const isAuthorized = verifiedRole === 'admin' || verifiedRole === 'editor';
       return isAuthorized;
     } catch (err) {
       console.warn('[Opportunity Ghana] Token claim refresh error:', err);
@@ -200,40 +227,67 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  }, [firebaseUser, currentUser]);
+  }, [firebaseUser]);
 
   const loginWithPassword = async (email: string, pass: string) => {
-    if (!email || !pass) {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !pass) {
       throw new Error('Please enter both your email and password.');
     }
     setLoading(true);
     try {
-      const fbUser = await FirebaseAuthService.signInWithEmail(email, pass);
-      if (fbUser) {
-        setFirebaseUser(fbUser);
-        const tokenResult = await fbUser.getIdTokenResult(true);
-        const userClaims = tokenResult.claims || {};
+      const fbUser = await FirebaseAuthService.signInWithEmail(cleanEmail, pass);
+      setFirebaseUser(fbUser);
+
+      const fallbackUser: User = {
+        id: fbUser.uid,
+        name: fbUser.displayName || cleanEmail.split('@')[0] || 'Opportunity Seeker',
+        email: fbUser.email || cleanEmail,
+        photoURL: fbUser.photoURL || undefined,
+        role: 'user',
+        location: 'Ghana',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      // Use the fresh token already returned by signInWithEmailAndPassword (non-blocking)
+      let userClaims: Record<string, any> = {};
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        userClaims = tokenResult.claims || {};
         setClaims(userClaims);
+      } catch (claimErr) {
+        console.warn('[Opportunity Ghana] Non-blocking claim read note after email sign-in:', claimErr);
+      }
 
-        const profile = await FirebaseAuthService.getUserProfile(fbUser.uid);
-        const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role);
+      // Retrieve Firestore profile without ever blocking or failing an already-authenticated login
+      const profile = await FirebaseAuthService.getUserProfile(fbUser.uid).catch((profileErr) => {
+        console.warn('[Opportunity Ghana] Non-blocking profile fetch error after sign-in:', profileErr);
+        return null;
+      });
 
-        if (profile) {
-          profile.role = verifiedRole;
-          profile.name = profile.name || fbUser.displayName || email.split('@')[0];
-          profile.email = profile.email || fbUser.email || email;
-          setCurrentUser(profile);
-          return;
-        }
+      const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role);
+
+      if (profile) {
         setCurrentUser({
+          ...fallbackUser,
+          ...profile,
           id: fbUser.uid,
-          name: fbUser.displayName || email.split('@')[0],
-          email: fbUser.email || email,
-          role: verifiedRole,
-          location: 'Ghana',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          name:
+            profile.name ||
+            (profile as unknown as { displayName?: string; fullName?: string }).displayName ||
+            (profile as unknown as { fullName?: string }).fullName ||
+            fallbackUser.name,
+          email: profile.email || fallbackUser.email,
+          role: verifiedRole
         });
+      } else {
+        setCurrentUser({
+          ...fallbackUser,
+          role: verifiedRole
+        });
+        // Best-effort background backfill if this existing Auth user has no Firestore profile yet
+        FirebaseAuthService.ensureUserProfile(fbUser, fallbackUser).catch(() => {});
       }
     } finally {
       setLoading(false);
@@ -245,46 +299,49 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       const { fbUser, profile } = await FirebaseAuthService.signInWithGoogle();
       setFirebaseUser(fbUser);
-      const tokenResult = await fbUser.getIdTokenResult(true);
-      const userClaims = tokenResult.claims || {};
-      setClaims(userClaims);
+
+      let userClaims: Record<string, any> = {};
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        userClaims = tokenResult.claims || {};
+        setClaims(userClaims);
+      } catch (claimErr) {
+        console.warn('[Opportunity Ghana] Non-blocking claim read note after Google sign-in:', claimErr);
+      }
 
       const verifiedRole = evaluateVerifiedRole(userClaims, profile?.role);
-      profile.role = verifiedRole;
-      setCurrentUser(profile);
+      setCurrentUser({
+        ...profile,
+        id: fbUser.uid,
+        name: profile.name || fbUser.displayName || fbUser.email?.split('@')[0] || 'Opportunity Seeker',
+        email: profile.email || fbUser.email || '',
+        role: verifiedRole
+      });
     } finally {
       setLoading(false);
     }
   };
 
   const signup = async (userData: Partial<User>, password?: string) => {
-    if (!userData.email || !password) {
+    const cleanEmail = (userData.email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
       throw new Error('Valid email address and password are required to register.');
     }
     setLoading(true);
     try {
-      const fbUser = await FirebaseAuthService.signUpWithEmail(userData.email, password, userData);
-      if (fbUser) {
-        setFirebaseUser(fbUser);
-        setClaims({});
-        const profile: User = {
-          id: fbUser.uid,
-          name: userData.name || fbUser.displayName || userData.email.split('@')[0],
-          email: fbUser.email || userData.email,
-          role: 'user', // Security: Registrations always default to standard user
-          location: userData.location || 'Ghana',
-          educationLevel: userData.educationLevel,
-          university: userData.university,
-          course: userData.course,
-          graduationYear: userData.graduationYear,
-          skills: userData.skills || [],
-          careerInterests: userData.careerInterests || [],
-          preferredOpportunityTypes: userData.preferredOpportunityTypes || [],
-          preferredLocations: userData.preferredLocations || [],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
-        setCurrentUser(profile);
+      const { fbUser, profile, profileSaved, profileError } = await FirebaseAuthService.signUpWithEmail(
+        cleanEmail,
+        password,
+        { ...userData, email: cleanEmail }
+      );
+      setFirebaseUser(fbUser);
+      setClaims({});
+      setCurrentUser(profile);
+
+      if (!profileSaved) {
+        console.warn('[Opportunity Ghana] Signup completed in Auth; Firestore profile will sync on retry:', profileError);
+        // Attempt one non-blocking background backfill in case it was a transient network hiccup
+        FirebaseAuthService.ensureUserProfile(fbUser, profile).catch(() => {});
       }
     } finally {
       setLoading(false);

@@ -2,11 +2,16 @@ import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
   inMemoryPersistence,
+  browserPopupRedirectResolver,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
+  updateProfile,
   signOut as fbSignOut,
   onAuthStateChanged,
   sendPasswordResetEmail,
@@ -17,10 +22,30 @@ import {
 } from 'firebase/auth';
 import { app, firebaseConfig, isFirebaseConfigured } from './config';
 import { db, sanitizeForFirestore } from './firestoreService';
-import { User, UserRole } from '../../types/database';
+import { User } from '../../types/database';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
-export const auth: Auth | null = (app && isFirebaseConfigured) ? getAuth(app) : null;
+function createPrimaryAuth(): Auth | null {
+  if (!app || !isFirebaseConfigured) return null;
+  try {
+    if (typeof window !== 'undefined') {
+      return initializeAuth(app, {
+        persistence: [
+          indexedDBLocalPersistence,
+          browserLocalPersistence,
+          browserSessionPersistence
+        ],
+        popupRedirectResolver: browserPopupRedirectResolver
+      });
+    }
+    return getAuth(app);
+  } catch {
+    // Already initialized (e.g. hot reload / repeated import) — reuse the existing primary instance
+    return getAuth(app);
+  }
+}
+
+export const auth: Auth | null = createPrimaryAuth();
 
 // Strictly in-memory cache for the admin's Google Sheets OAuth token (never stored in localStorage/sessionStorage)
 let cachedSheetsAccessToken: string | null = null;
@@ -32,7 +57,10 @@ function getSecondarySheetsAuth(): Auth | null {
   const existing = getApps().find((a) => a.name === APP_NAME);
   const secondaryApp: FirebaseApp = existing || initializeApp(firebaseConfig, APP_NAME);
   try {
-    return initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
+    return initializeAuth(secondaryApp, {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver
+    });
   } catch {
     return getAuth(secondaryApp);
   }
@@ -46,11 +74,43 @@ sheetsGoogleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
 sheetsGoogleProvider.addScope('https://www.googleapis.com/auth/drive.file');
 sheetsGoogleProvider.setCustomParameters({ prompt: 'consent' });
 
-function withTimeout<T>(promise: Promise<T>, ms = 2500): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('firestore_timeout')), ms))
-  ]);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeAuthEmail(email: string): string {
+  return (email || '').trim().toLowerCase();
+}
+
+export function isValidAuthEmail(email: string): boolean {
+  return EMAIL_REGEX.test(normalizeAuthEmail(email));
+}
+
+function createAuthError(code: string, message: string): Error {
+  const err = new Error(message) as Error & { code?: string };
+  err.code = code;
+  return err;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms = 3500): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('firestore_timeout')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+export interface SignUpResult {
+  fbUser: FirebaseUser;
+  profile: User;
+  profileSaved: boolean;
+  profileError?: string;
 }
 
 export const FirebaseAuthService = {
@@ -58,11 +118,18 @@ export const FirebaseAuthService = {
     return auth;
   },
 
-  async signInWithEmail(email: string, password: string): Promise<FirebaseUser | null> {
+  async signInWithEmail(email: string, password: string): Promise<FirebaseUser> {
     if (!auth) {
-      throw new Error('Authentication service is not initialized.');
+      throw createAuthError('auth/not-initialized', 'Authentication service is not initialized.');
     }
-    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const cleanEmail = normalizeAuthEmail(email);
+    if (!cleanEmail || !isValidAuthEmail(cleanEmail)) {
+      throw createAuthError('auth/invalid-email', 'Please enter a valid email address.');
+    }
+    if (!password) {
+      throw createAuthError('auth/missing-password', 'Please enter your password.');
+    }
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
     return cred.user;
   },
 
@@ -70,98 +137,199 @@ export const FirebaseAuthService = {
     email: string,
     password: string,
     userData: Partial<User>
-  ): Promise<FirebaseUser | null> {
+  ): Promise<SignUpResult> {
     if (!auth) {
-      throw new Error('Authentication service is not initialized.');
+      throw createAuthError('auth/not-initialized', 'Authentication service is not initialized.');
     }
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const cleanEmail = normalizeAuthEmail(email);
+    if (!cleanEmail || !isValidAuthEmail(cleanEmail)) {
+      throw createAuthError('auth/invalid-email', 'Please enter a valid email address.');
+    }
+    if (!password || password.length < 6) {
+      throw createAuthError('auth/weak-password', 'Password must be at least 6 characters long.');
+    }
+
+    const displayName = (userData.name || cleanEmail.split('@')[0] || 'Opportunity Seeker').trim();
+
+    // Create the Firebase Authentication account first (throws auth/email-already-in-use if registered)
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     const fbUser = cred.user;
 
-    // Save profile to existing Firestore users collection if db is available
-    if (db) {
+    // Best-effort update of Firebase Auth displayName so fallback profiles always carry the user's name
+    if (displayName) {
       try {
-        const userDocRef = doc(db, 'users', fbUser.uid);
-        const profile: User = {
-          id: fbUser.uid,
-          name: userData.name || fbUser.displayName || email.split('@')[0],
-          email: fbUser.email || email,
-          photoURL: fbUser.photoURL || undefined,
-          role: 'user',
-          location: userData.location || 'Ghana',
-          educationLevel: userData.educationLevel,
-          university: userData.university,
-          course: userData.course,
-          graduationYear: userData.graduationYear,
-          skills: userData.skills || [],
-          careerInterests: userData.careerInterests || [],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
-        await withTimeout(setDoc(userDocRef, sanitizeForFirestore(profile), { merge: true }));
-      } catch (err) {
-        console.warn('[Opportunity Ghana] Could not write user profile to Firestore:', err);
+        await withTimeout(updateProfile(fbUser, { displayName }), 2500);
+      } catch (profileErr) {
+        console.warn('[Opportunity Ghana] Non-blocking Auth displayName update note:', profileErr);
       }
     }
 
-    return fbUser;
+    const now = new Date().toISOString();
+    const baseProfile: User = {
+      id: fbUser.uid,
+      name: displayName,
+      email: fbUser.email || cleanEmail,
+      photoURL: fbUser.photoURL || undefined,
+      role: 'user', // Security: New self-registrations always default to standard user
+      location: userData.location || 'Ghana',
+      educationLevel: userData.educationLevel,
+      university: userData.university,
+      course: userData.course,
+      graduationYear: userData.graduationYear,
+      skills: userData.skills || [],
+      careerInterests: userData.careerInterests || [],
+      preferredOpportunityTypes: userData.preferredOpportunityTypes || [],
+      preferredLocations: userData.preferredLocations || [],
+      createdAt: now,
+      updatedAt: now
+    };
+
+    // Safely persist Firestore user profile without risking duplicate accounts or overwriting an existing doc
+    let profileSaved = false;
+    let profileError: string | undefined;
+    let finalProfile: User = baseProfile;
+
+    if (db) {
+      try {
+        const userDocRef = doc(db, 'users', fbUser.uid);
+        const existingSnap = await withTimeout(getDoc(userDocRef), 3000).catch(() => null);
+        if (existingSnap && existingSnap.exists()) {
+          const existingData = existingSnap.data() as Partial<User>;
+          finalProfile = {
+            ...baseProfile,
+            ...existingData,
+            id: fbUser.uid,
+            email: existingData.email || baseProfile.email,
+            name: existingData.name || baseProfile.name
+          };
+          profileSaved = true;
+        } else {
+          await withTimeout(setDoc(userDocRef, sanitizeForFirestore(baseProfile)), 4000);
+          profileSaved = true;
+        }
+      } catch (err: any) {
+        profileError = err?.message || 'Firestore profile sync deferred.';
+        console.warn(
+          '[Opportunity Ghana] Account created in Firebase Auth, but Firestore profile write could not complete immediately:',
+          err
+        );
+      }
+    }
+
+    return {
+      fbUser,
+      profile: finalProfile,
+      profileSaved,
+      profileError
+    };
+  },
+
+  /**
+   * Non-blocking helper to backfill a missing Firestore user profile document
+   * (e.g. if a previous signup succeeded in Auth while Firestore was temporarily unreachable).
+   * Never overwrites an existing document or changes an existing user's role.
+   */
+  async ensureUserProfile(fbUser: FirebaseUser, seed?: Partial<User>): Promise<User | null> {
+    if (!db || !fbUser?.uid) return null;
+    try {
+      const userDocRef = doc(db, 'users', fbUser.uid);
+      const existingSnap = await withTimeout(getDoc(userDocRef), 3000);
+      if (existingSnap.exists()) {
+        const data = existingSnap.data() as Partial<User>;
+        return {
+          ...(data as User),
+          id: fbUser.uid,
+          name:
+            data.name ||
+            (data as { displayName?: string }).displayName ||
+            fbUser.displayName ||
+            fbUser.email?.split('@')[0] ||
+            'Opportunity Seeker',
+          email: data.email || fbUser.email || ''
+        };
+      }
+
+      const now = new Date().toISOString();
+      const newProfile: User = {
+        id: fbUser.uid,
+        name: seed?.name || fbUser.displayName || fbUser.email?.split('@')[0] || 'Opportunity Seeker',
+        email: fbUser.email || seed?.email || '',
+        photoURL: fbUser.photoURL || seed?.photoURL || undefined,
+        role: 'user',
+        location: seed?.location || 'Ghana',
+        educationLevel: seed?.educationLevel,
+        university: seed?.university,
+        course: seed?.course,
+        graduationYear: seed?.graduationYear,
+        skills: seed?.skills || [],
+        careerInterests: seed?.careerInterests || [],
+        preferredOpportunityTypes: seed?.preferredOpportunityTypes || [],
+        preferredLocations: seed?.preferredLocations || [],
+        createdAt: now,
+        updatedAt: now
+      };
+      await withTimeout(setDoc(userDocRef, sanitizeForFirestore(newProfile)), 3500);
+      return newProfile;
+    } catch (err) {
+      console.debug('[Opportunity Ghana] ensureUserProfile deferred:', err);
+      return null;
+    }
   },
 
   async signInWithGoogle(): Promise<{ fbUser: FirebaseUser; profile: User }> {
     if (!auth) {
-      throw new Error('Authentication service is not initialized.');
+      throw createAuthError('auth/not-initialized', 'Authentication service is not initialized.');
     }
 
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const fbUser = result.user;
-      const tokenResult = await fbUser.getIdTokenResult();
-      const isAdminFromClaim = Boolean(tokenResult.claims?.admin);
+      let isAdminFromClaim = false;
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        isAdminFromClaim = Boolean(tokenResult.claims?.admin || tokenResult.claims?.role === 'admin');
+      } catch (claimErr) {
+        console.warn('[Opportunity Ghana] Non-blocking claim read note after Google sign-in:', claimErr);
+      }
 
-      let profile: User;
+      const fallbackProfile: User = {
+        id: fbUser.uid,
+        name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Opportunity Seeker',
+        email: fbUser.email || '',
+        photoURL: fbUser.photoURL || undefined,
+        role: isAdminFromClaim ? 'admin' : 'user',
+        location: 'Ghana',
+        educationLevel: 'Undergraduate (Bachelor)',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      let profile: User = fallbackProfile;
       if (db) {
         try {
           const userDocRef = doc(db, 'users', fbUser.uid);
-          const existing = await withTimeout(getDoc(userDocRef));
+          const existing = await withTimeout(getDoc(userDocRef), 3000);
           if (existing.exists()) {
-            profile = { ...existing.data(), id: fbUser.uid } as User;
+            const existingData = existing.data() as Partial<User>;
+            profile = {
+              ...fallbackProfile,
+              ...existingData,
+              id: fbUser.uid,
+              name:
+                existingData.name ||
+                (existingData as { displayName?: string }).displayName ||
+                fallbackProfile.name,
+              email: existingData.email || fallbackProfile.email
+            };
             if (isAdminFromClaim) {
               profile.role = 'admin';
             }
           } else {
-            profile = {
-              id: fbUser.uid,
-              name: fbUser.displayName || 'Opportunity Seeker',
-              email: fbUser.email || '',
-              photoURL: fbUser.photoURL || undefined,
-              role: isAdminFromClaim ? 'admin' : 'user',
-              location: 'Ghana',
-              educationLevel: 'Undergraduate (Bachelor)',
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
-            };
-            await withTimeout(setDoc(userDocRef, sanitizeForFirestore(profile), { merge: true }));
+            await withTimeout(setDoc(userDocRef, sanitizeForFirestore(fallbackProfile)), 3500);
           }
-        } catch {
-          profile = {
-            id: fbUser.uid,
-            name: fbUser.displayName || 'Opportunity Seeker',
-            email: fbUser.email || '',
-            photoURL: fbUser.photoURL || undefined,
-            role: isAdminFromClaim ? 'admin' : 'user',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          };
+        } catch (firestoreErr) {
+          console.warn('[Opportunity Ghana] Firestore profile lookup/create deferred after Google sign-in:', firestoreErr);
         }
-      } else {
-        profile = {
-          id: fbUser.uid,
-          name: fbUser.displayName || 'Opportunity Seeker',
-          email: fbUser.email || '',
-          photoURL: fbUser.photoURL || undefined,
-          role: isAdminFromClaim ? 'admin' : 'user',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
       }
 
       return { fbUser, profile };
@@ -338,9 +506,9 @@ export const FirebaseAuthService = {
   },
 
   async requestSheetsAccessToken(): Promise<{ accessToken: string; email: string }> {
-    const sheetsAuth = getSecondarySheetsAuth() || auth;
+    const sheetsAuth = getSecondarySheetsAuth();
     if (!sheetsAuth) {
-      throw new Error('Authentication service is not initialized.');
+      throw new Error('Google Sheets authorization service could not be initialized.');
     }
 
     try {
@@ -355,9 +523,7 @@ export const FirebaseAuthService = {
       cachedSheetsTokenExpiresAt = Date.now() + 55 * 60 * 1000;
 
       // Sign out only the isolated secondary instance so the admin's primary CMS session is untouched
-      if (sheetsAuth !== auth) {
-        await fbSignOut(sheetsAuth).catch(() => {});
-      }
+      await fbSignOut(sheetsAuth).catch(() => {});
 
       return {
         accessToken: credential.accessToken,

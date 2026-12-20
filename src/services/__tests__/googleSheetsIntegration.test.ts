@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import http from 'node:http';
 import express from 'express';
@@ -7,7 +8,10 @@ import {
   GOOGLE_SHEETS_HEADERS,
   extractSpreadsheetId,
   formatSubscriberSheetRow,
+  getCachedGoogleSheetsConfig,
   getEffectiveGoogleRedirectUri,
+  loadGoogleSheetsConfig,
+  refreshGoogleAccessToken,
   saveGoogleSheetsConfig
 } from '../../../server/googleSheetsService';
 import { alertsStore } from '../../../server/alertsStore';
@@ -18,7 +22,7 @@ import { AlertSubscriptionsService } from '../alertSubscriptionsService';
 function assert(condition: boolean, message: string) {
   if (!condition) {
     console.error(`FAIL: ${message}`);
-    process.exit(1);
+    throw new Error(`Assertion failed: ${message}`);
   } else {
     console.log(`PASS: ${message}`);
   }
@@ -115,9 +119,10 @@ async function callVercelHandler(reqOptions: {
 async function runTests() {
   console.log('--- RUNNING GOOGLE SHEETS INTEGRATION & VERCEL API TESTS ---');
 
-  const configPath = path.resolve(process.cwd(), 'data', 'google_sheets_config.json');
-  const hadConfigFile = fs.existsSync(configPath);
-  const previousConfigRaw = hadConfigFile ? fs.readFileSync(configPath, 'utf8') : null;
+  const tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'og-sheets-test-'));
+  const tempConfigPath = path.join(tempConfigDir, 'google_sheets_config.json');
+  const origConfigPathEnv = process.env.GOOGLE_SHEETS_CONFIG_PATH;
+  process.env.GOOGLE_SHEETS_CONFIG_PATH = tempConfigPath;
   const origFetch = globalThis.fetch;
   const origClientId = process.env.GOOGLE_CLIENT_ID;
   const origClientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -200,13 +205,51 @@ async function runTests() {
     let batchUpdatePayload: any = null;
     let appendPayload: any = null;
     let addedTabName: string | null = null;
+    let createHeaderUrlRange: string | null = null;
+    let createHeaderBodyRange: string | null = null;
     let simulateSheetsApiFailure = false;
+    let oauthTokenPostCount = 0;
+    let oauthRefreshPostCount = 0;
+    let lastAuthHeaderSeen = '';
+    let rejectOldTokenWith401 = false;
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
 
       if (url.startsWith(baseUrl)) {
         return origFetch(input, init);
+      }
+
+      if (url === 'https://oauth2.googleapis.com/token' && init?.method === 'POST') {
+        const params = new URLSearchParams(String(init.body || ''));
+        const grantType = params.get('grant_type');
+        oauthTokenPostCount++;
+        if (grantType === 'authorization_code') {
+          return new Response(
+            JSON.stringify({
+              access_token: 'ya29.offline_initial_access_token',
+              refresh_token: '1//0g_test_refresh_token_secret',
+              expires_in: 3600,
+              token_type: 'Bearer',
+              scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file'
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (grantType === 'refresh_token') {
+          oauthRefreshPostCount++;
+          // Simulate brief async delay so concurrent callers hit the mutex
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          // Intentionally omit refresh_token to verify existing refresh_token is preserved
+          return new Response(
+            JSON.stringify({
+              access_token: `ya29.refreshed_access_token_${oauthRefreshPostCount}`,
+              expires_in: 3600,
+              token_type: 'Bearer'
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
       }
 
       if (url.includes('oauth2/v2/userinfo')) {
@@ -229,6 +272,43 @@ async function runTests() {
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
+      }
+
+      if (url === 'https://sheets.googleapis.com/v4/spreadsheets' && init?.method === 'POST') {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        return new Response(
+          JSON.stringify({
+            spreadsheetId: 'created_sheet_1',
+            spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/created_sheet_1',
+            properties: { title: body?.properties?.title || 'Test Sheet' },
+            sheets: [{ properties: { sheetId: 0, title: body?.sheets?.[0]?.properties?.title || 'Email Subscribers' } }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('sheets.googleapis.com/v4/spreadsheets/created_sheet_1/values/')) {
+        if (init?.method === 'PUT') {
+          const match = url.match(/\/values\/([^?]+)/);
+          createHeaderUrlRange = match ? decodeURIComponent(match[1]) : null;
+          const body = init?.body ? JSON.parse(String(init.body)) : {};
+          createHeaderBodyRange = body?.range ?? null;
+          if (createHeaderUrlRange !== createHeaderBodyRange) {
+            return new Response(
+              JSON.stringify({
+                error: {
+                  message: `Request range[${createHeaderUrlRange}] does not match value's range[${createHeaderBodyRange}]`
+                }
+              }),
+              { status: 400 }
+            );
+          }
+          return new Response(JSON.stringify({ updatedRows: 1 }), { status: 200 });
+        }
+      }
+
+      if (url.includes('sheets.googleapis.com/v4/spreadsheets/created_sheet_1:batchUpdate')) {
+        return new Response(JSON.stringify({ spreadsheetId: 'created_sheet_1', replies: [{}] }), { status: 200 });
       }
 
       if (url.includes('sheets.googleapis.com/v4/spreadsheets/sheet_id_1:batchUpdate')) {
@@ -256,6 +336,11 @@ async function runTests() {
       }
 
       if (url.includes('sheets.googleapis.com/v4/spreadsheets/sheet_id_1/values/')) {
+        const auth = new Headers(init?.headers || {}).get('authorization') || '';
+        lastAuthHeaderSeen = auth;
+        if (rejectOldTokenWith401 && auth.includes('ya29.offline_initial_access_token')) {
+          return new Response(JSON.stringify({ error: { message: 'Invalid Credentials' } }), { status: 401 });
+        }
         if (init?.method === 'PUT') {
           return new Response(JSON.stringify({ updatedRows: 1 }), { status: 200 });
         }
@@ -335,6 +420,21 @@ async function runTests() {
       );
       const tabsJson = (await tabsRes.json()) as any;
       assert(tabsJson.success === true && tabsJson.sheets.length === 2, 'GET /worksheets returns existing worksheet tabs');
+
+      // 3c-2. Create spreadsheet verifies header PUT URL range matches body range
+      const createRes = await origFetch(`${baseUrl}/api/admin/google-sheets/create-spreadsheet`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Opportunity Ghana - Test', sheetName: 'Email Subscribers' })
+      });
+      const createJson = (await createRes.json()) as any;
+      assert(
+        createRes.status === 200 &&
+          createJson.success === true &&
+          createHeaderUrlRange === "'Email Subscribers'!A1:X1" &&
+          createHeaderBodyRange === createHeaderUrlRange,
+        `POST /create-spreadsheet sends matching header ranges (url=${createHeaderUrlRange}, body=${createHeaderBodyRange})`
+      );
 
       // 3d. Select spreadsheet & auto-create new custom worksheet tab
       const selectRes = await origFetch(`${baseUrl}/api/admin/google-sheets/select-spreadsheet`, {
@@ -431,6 +531,126 @@ async function runTests() {
         for (const [k, v] of prevMapEntries) alertsMap.set(k, v);
       }
 
+      // 3f-2. Server-side offline OAuth flow, CSRF state verification, concurrent refresh mutex & auto-refresh
+      process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+      process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret-value';
+
+      const offlineAuthRes = await origFetch(`${baseUrl}/api/admin/google-sheets/auth-url`);
+      const offlineAuthJson = (await offlineAuthRes.json()) as any;
+      const parsedAuthUrl = new URL(offlineAuthJson.authUrl);
+      assert(
+        offlineAuthRes.status === 200 &&
+          parsedAuthUrl.searchParams.get('access_type') === 'offline' &&
+          parsedAuthUrl.searchParams.get('prompt') === 'consent' &&
+          Boolean(parsedAuthUrl.searchParams.get('state')),
+        'GET /auth-url requests access_type=offline, prompt=consent (when no refresh token), and signed state'
+      );
+
+      // Tampered/missing state must be rejected before token exchange
+      const badStateRes = await origFetch(
+        `${baseUrl}/api/admin/google-sheets/callback?code=fake_code&state=tampered.signature&format=json`,
+        { headers: { Accept: 'application/json' } }
+      );
+      assert(
+        badStateRes.status === 400 && oauthTokenPostCount === 0,
+        'GET /callback rejects tampered OAuth state without exchanging code'
+      );
+
+      // Valid signed state exchanges auth code, saves refresh_token, preserves spreadsheet selection
+      const validState = parsedAuthUrl.searchParams.get('state') || '';
+      const okCallbackRes = await origFetch(
+        `${baseUrl}/api/admin/google-sheets/callback?code=valid_auth_code&state=${encodeURIComponent(validState)}&format=json`,
+        { headers: { Accept: 'application/json' } }
+      );
+      const okCallbackJson = (await okCallbackRes.json()) as any;
+      assert(
+        okCallbackRes.status === 200 && okCallbackJson.success === true && okCallbackJson.hasRefreshToken === true,
+        'GET /callback exchanges code server-side and stores offline refresh_token'
+      );
+
+      const postCallbackStatus = (await (await origFetch(`${baseUrl}/api/admin/google-sheets/status`)).json()) as any;
+      assert(
+        postCallbackStatus.autoRefreshReady === true &&
+          postCallbackStatus.hasRefreshToken === true &&
+          postCallbackStatus.authMode === 'offline_auto_refresh' &&
+          postCallbackStatus.spreadsheetId === 'sheet_id_1' &&
+          postCallbackStatus.sheetName === 'Activepieces Mirror' &&
+          !('tokens' in postCallbackStatus) &&
+          !('refresh_token' in postCallbackStatus) &&
+          !JSON.stringify(postCallbackStatus).includes('1//0g_test_refresh_token_secret'),
+        'GET /status reports autoRefreshReady, preserves spreadsheet/tab, and never leaks tokens'
+      );
+
+      // Subsequent auth-url omits forced prompt=consent once refresh_token is already stored
+      const secondAuthRes = await origFetch(`${baseUrl}/api/admin/google-sheets/auth-url`);
+      const secondAuthJson = (await secondAuthRes.json()) as any;
+      const secondAuthUrl = new URL(secondAuthJson.authUrl);
+      assert(
+        secondAuthUrl.searchParams.get('prompt') === 'select_account' &&
+          secondAuthJson.requestedOfflineConsent === false,
+        'GET /auth-url does not force prompt=consent once offline refresh_token is already saved'
+      );
+
+      // Saving unrelated config fields must not wipe the saved refresh_token
+      const beforeMetaSave = await loadGoogleSheetsConfig();
+      await saveGoogleSheetsConfig({
+        ...beforeMetaSave,
+        tokens: { access_token: beforeMetaSave.tokens?.access_token, expiry_date: beforeMetaSave.tokens?.expiry_date },
+        lastSyncCount: 42
+      });
+      const afterMetaSave = getCachedGoogleSheetsConfig();
+      assert(
+        afterMetaSave.tokens?.refresh_token === '1//0g_test_refresh_token_secret',
+        'saveGoogleSheetsConfig preserves stored refresh_token during unrelated updates'
+      );
+
+      // Concurrent refresh calls must deduplicate into 1 OAuth token request & preserve refresh_token
+      const expiredState = {
+        ...afterMetaSave,
+        tokens: { ...afterMetaSave.tokens, access_token: 'ya29.expired_1', expiry_date: Date.now() - 5000 }
+      };
+      await saveGoogleSheetsConfig(expiredState);
+      const expiredCfg1 = { ...expiredState, tokens: { ...expiredState.tokens } };
+      const expiredCfg2 = { ...expiredState, tokens: { ...expiredState.tokens } };
+      const refreshesBefore = oauthRefreshPostCount;
+      const [tokA, tokB] = await Promise.all([
+        refreshGoogleAccessToken(expiredCfg1),
+        refreshGoogleAccessToken(expiredCfg2)
+      ]);
+      const refreshesMade = oauthRefreshPostCount - refreshesBefore;
+      assert(
+        refreshesMade === 1 &&
+          tokA === tokB &&
+          tokA === `ya29.refreshed_access_token_${oauthRefreshPostCount}` &&
+          expiredCfg1.tokens?.refresh_token === '1//0g_test_refresh_token_secret' &&
+          getCachedGoogleSheetsConfig().tokens?.refresh_token === '1//0g_test_refresh_token_secret',
+        `Concurrent refresh deduplicated into 1 request (made=${refreshesMade}) and preserved refresh_token`
+      );
+
+      // Simulate old access token rejected with 401 during POST /test-connection -> auto refresh & retry succeeds
+      const currentAfterMutex = getCachedGoogleSheetsConfig();
+      await saveGoogleSheetsConfig({
+        ...currentAfterMutex,
+        tokens: {
+          ...currentAfterMutex.tokens,
+          access_token: 'ya29.offline_initial_access_token',
+          expiry_date: Date.now() + 60 * 60 * 1000
+        }
+      });
+      rejectOldTokenWith401 = true;
+      const retryTestRes = await origFetch(`${baseUrl}/api/admin/google-sheets/test-connection`, { method: 'POST' });
+      const retryTestJson = (await retryTestRes.json()) as any;
+      rejectOldTokenWith401 = false;
+      assert(
+        retryTestRes.status === 200 &&
+          retryTestJson.success === true &&
+          lastAuthHeaderSeen.includes(`ya29.refreshed_access_token_${oauthRefreshPostCount}`),
+        'POST /test-connection automatically refreshes token on 401 and retries successfully'
+      );
+
+      delete process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_CLIENT_SECRET;
+
       // 3g. Disconnect clears token & state
       const discRes = await origFetch(`${baseUrl}/api/admin/google-sheets/disconnect`, { method: 'POST' });
       const discJson = (await discRes.json()) as any;
@@ -480,12 +700,12 @@ async function runTests() {
     if (origClientSecret !== undefined) process.env.GOOGLE_CLIENT_SECRET = origClientSecret;
     else delete process.env.GOOGLE_CLIENT_SECRET;
 
-    // Restore original local google_sheets_config.json state
-    if (hadConfigFile && previousConfigRaw !== null) {
-      fs.writeFileSync(configPath, previousConfigRaw, 'utf8');
-    } else if (fs.existsSync(configPath)) {
-      fs.unlinkSync(configPath);
-    }
+    // Clean up isolated temp config directory without ever touching data/google_sheets_config.json
+    if (origConfigPathEnv !== undefined) process.env.GOOGLE_SHEETS_CONFIG_PATH = origConfigPathEnv;
+    else delete process.env.GOOGLE_SHEETS_CONFIG_PATH;
+    try {
+      fs.rmSync(tempConfigDir, { recursive: true, force: true });
+    } catch {}
   }
 }
 

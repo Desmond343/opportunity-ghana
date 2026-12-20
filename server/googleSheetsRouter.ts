@@ -3,20 +3,24 @@ import type { RequestHandler } from 'express';
 import { requireAdminOrEditor } from './authMiddleware.ts';
 import {
   GoogleSheetsHttpError,
+  createSignedOAuthState,
   createStructuredSpreadsheet,
   ensureWorksheetTab,
   extractBearerTokenFromReq,
   extractGoogleAccessTokenHeader,
   extractSpreadsheetId,
+  fetchGoogleApiWithAuth,
+  getCachedGoogleSheetsConfig,
   getEffectiveGoogleRedirectUri,
   getGoogleOAuthCredentials,
-  getOrRefreshGoogleAccessToken,
+  getGoogleTokenHealth,
   getRequestBaseUrlFromReq,
   getSpreadsheetMetadata,
   listUserSpreadsheets,
   loadGoogleSheetsConfig,
   saveGoogleSheetsConfig,
-  syncSubscribersToSheet
+  syncSubscribersToSheet,
+  verifySignedOAuthState
 } from './googleSheetsService.ts';
 
 export interface GoogleSheetsRouterOptions {
@@ -64,6 +68,14 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         cfg.isConnected &&
           (cfg.tokens?.access_token || cfg.tokens?.refresh_token || overrideToken)
       );
+      const tokenHealth = getGoogleTokenHealth(cfg);
+      const hasServerOAuthCredentials = Boolean(creds.clientId && creds.clientSecret);
+      const autoRefreshReady = Boolean(isConnected && tokenHealth.hasRefreshToken && hasServerOAuthCredentials);
+      const authMode: 'offline_auto_refresh' | 'popup_short_lived' | 'disconnected' = !isConnected
+        ? 'disconnected'
+        : autoRefreshReady
+          ? 'offline_auto_refresh'
+          : 'popup_short_lived';
 
       return res.json({
         success: true,
@@ -80,9 +92,14 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         lastSyncCount: cfg.lastSyncCount || 0,
         lastSyncStatus: cfg.lastSyncStatus || 'idle',
         lastSyncError: cfg.lastSyncError || null,
-        hasCredentials: Boolean(creds.clientId && creds.clientSecret),
-        hasServerOAuthCredentials: Boolean(creds.clientId && creds.clientSecret),
+        hasCredentials: hasServerOAuthCredentials,
+        hasServerOAuthCredentials,
         hasPopupOAuthClientId: Boolean(creds.clientId),
+        hasRefreshToken: tokenHealth.hasRefreshToken,
+        autoRefreshReady,
+        tokenExpiresAt: tokenHealth.tokenExpiresAt,
+        tokenStatus: tokenHealth.tokenStatus,
+        authMode,
         clientIdConfigured: Boolean(creds.clientId),
         clientSecretConfigured: Boolean(creds.clientSecret),
         clientIdMasked: creds.clientId ? `${creds.clientId.slice(0, 8)}...${creds.clientId.slice(-8)}` : '',
@@ -115,12 +132,8 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         });
       }
 
-      const statePayload = {
-        uid: (req as any).user?.uid || 'admin',
-        ts: Date.now(),
-        rand: Math.random().toString(36).substring(2, 10)
-      };
-      const state = Buffer.from(JSON.stringify(statePayload)).toString('base64url');
+      const state = createSignedOAuthState((req as any).user?.uid || 'admin', cfg);
+      const needsRefreshToken = !cfg.tokens?.refresh_token || req.query.forceConsent === 'true';
 
       const scopes = [
         'https://www.googleapis.com/auth/spreadsheets',
@@ -128,6 +141,7 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         'https://www.googleapis.com/auth/userinfo.email'
       ].join(' ');
 
+      const promptParam = needsRefreshToken ? '&prompt=consent' : '&prompt=select_account';
       const authUrl =
         `https://accounts.google.com/o/oauth2/v2/auth?` +
         `client_id=${encodeURIComponent(creds.clientId)}&` +
@@ -135,8 +149,8 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         `response_type=code&` +
         `scope=${encodeURIComponent(scopes)}&` +
         `access_type=offline&` +
-        `include_granted_scopes=true&` +
-        `prompt=consent&` +
+        `include_granted_scopes=true` +
+        `${promptParam}&` +
         `state=${encodeURIComponent(state)}`;
 
       if (req.query.direct === 'true') {
@@ -146,7 +160,8 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       return res.json({
         success: true,
         authUrl,
-        redirectUri
+        redirectUri,
+        requestedOfflineConsent: needsRefreshToken
       });
     } catch (err: any) {
       console.error('[GoogleSheets Router] /auth-url error:', err);
@@ -182,6 +197,19 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
 
     try {
       const cfg = await loadGoogleSheetsConfig();
+      const stateCheck = verifySignedOAuthState(
+        typeof req.query.state === 'string' ? req.query.state : undefined,
+        cfg
+      );
+      if (!stateCheck.valid) {
+        const msg = 'Invalid or expired OAuth state. Please start the Google Sheets connection again.';
+        console.warn('[GoogleSheets Callback] State check failed:', stateCheck.reason);
+        if (wantsJson) {
+          return res.status(400).json({ success: false, code: stateCheck.reason || 'invalid_state', error: msg });
+        }
+        return res.redirect(`/admin/subscribers?sheets_error=${encodeURIComponent(msg)}`);
+      }
+
       const creds = getGoogleOAuthCredentials(cfg);
       const redirectUri = getEffectiveGoogleRedirectUri(req);
 
@@ -221,7 +249,7 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       }
 
       const tokenData = (await tokenResp.json()) as any;
-      const expiryDate = Date.now() + (tokenData.expires_in || 3600) * 1000;
+      const expiryDate = Date.now() + (Number(tokenData.expires_in) || 3600) * 1000;
 
       let connectedEmail = '';
       try {
@@ -237,25 +265,29 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
         console.warn('[GoogleSheets Callback] Could not fetch user email:', uErr?.message || uErr);
       }
 
+      const savedRefreshToken = tokenData.refresh_token || cfg.tokens?.refresh_token || '';
       await saveGoogleSheetsConfig({
         ...cfg,
         isConnected: true,
         connectedEmail: connectedEmail || cfg.connectedEmail || 'Google Administrator',
-        connectedAt: new Date().toISOString(),
+        connectedAt: cfg.connectedAt || new Date().toISOString(),
         tokens: {
           access_token: tokenData.access_token,
-          refresh_token: tokenData.refresh_token || cfg.tokens?.refresh_token || '',
+          refresh_token: savedRefreshToken,
           expiry_date: expiryDate,
           token_type: tokenData.token_type || 'Bearer',
-          scope: tokenData.scope || ''
+          scope: tokenData.scope || cfg.tokens?.scope || ''
         },
-        lastSyncStatus: 'idle',
         lastSyncError: null
       });
 
-      console.info(`[GoogleSheets] Successfully connected Google account: ${connectedEmail}`);
+      console.info(`[GoogleSheets] Successfully connected Google account: ${connectedEmail} (offlineRefresh=${Boolean(savedRefreshToken)})`);
       if (wantsJson) {
-        return res.json({ success: true, connectedEmail: connectedEmail || 'Google Administrator' });
+        return res.json({
+          success: true,
+          connectedEmail: connectedEmail || 'Google Administrator',
+          hasRefreshToken: Boolean(savedRefreshToken)
+        });
       }
       return res.redirect('/admin/subscribers?sheets_connected=true');
     } catch (err: any) {
@@ -514,13 +546,11 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       const sheetName = cfg.sheetName || meta.sheets[0]?.title || 'Email Subscribers';
       const escapedTab = `'${sheetName.replace(/'/g, "''")}'`;
 
-      const accessToken = await getOrRefreshGoogleAccessToken(cfg, { overrideAccessToken, authToken });
-      const valResp = await fetch(
+      const valResp = await fetchGoogleApiWithAuth(
         `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cfg.spreadsheetId)}/values/${encodeURIComponent(`${escapedTab}!A:B`)}`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          signal: AbortSignal.timeout(8000)
-        }
+        { method: 'GET', signal: AbortSignal.timeout(8000) },
+        cfg,
+        { overrideAccessToken, authToken }
       );
 
       if (!valResp.ok) {
@@ -557,6 +587,14 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
     const baseUrl = getRequestBaseUrlFromReq(req);
     const cfg = await loadGoogleSheetsConfig(authToken);
 
+    if (!cfg.spreadsheetId) {
+      return res.status(400).json({
+        success: false,
+        code: 'missing_spreadsheet',
+        error: 'No spreadsheet selected. Please create or select a destination spreadsheet first.'
+      });
+    }
+
     try {
       const result = await syncSubscribersToSheet(cfg, { overrideAccessToken, authToken, baseUrl });
       return res.json({
@@ -566,9 +604,11 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       });
     } catch (err: any) {
       console.error('[GoogleSheets Router] /sync error:', err);
+      const latestCfg = getCachedGoogleSheetsConfig();
       await saveGoogleSheetsConfig(
         {
           ...cfg,
+          tokens: latestCfg.tokens || cfg.tokens,
           lastSyncStatus: 'failed',
           lastSyncError: err?.message || 'Synchronization failed',
           lastSyncAt: new Date().toISOString()

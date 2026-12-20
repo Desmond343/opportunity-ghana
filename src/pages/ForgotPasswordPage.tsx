@@ -15,11 +15,20 @@ import {
 
 interface ForgotPasswordPageProps {
   onNavigate: (path: string) => void;
+  queryString?: string;
 }
 
-export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNavigate }) => {
+export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNavigate, queryString }) => {
   const { sendPasswordReset } = useAuth();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      const search = queryString || (typeof window !== 'undefined' ? window.location.search : '');
+      const params = new URLSearchParams(search);
+      return params.get('email') || '';
+    } catch {
+      return '';
+    }
+  });
   const [submitted, setSubmitted] = useState(false);
   const [sentEmail, setSentEmail] = useState('');
   const [loading, setLoading] = useState(false);

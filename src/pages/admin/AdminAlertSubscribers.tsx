@@ -96,17 +96,19 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   const [availableTabs, setAvailableTabs] = useState<Array<{ sheetId: number; title: string }>>([]);
   const [loadingTabs, setLoadingTabs] = useState(false);
 
-  const loadSheetsStatus = async () => {
+  const loadSheetsStatus = async (): Promise<GoogleSheetsConfig | null> => {
     try {
       const res = await AlertSubscriptionsService.getGoogleSheetsStatus(getIdToken);
       if (res && res.success) {
         setSheetsConfig(res);
+        return res;
       } else if (res && res.isNonJsonResponse && res.error) {
         setActionError(res.error);
       }
     } catch (err) {
       console.warn('[AdminAlertSubscribers] Error loading sheets status:', err);
     }
+    return null;
   };
 
   const loadUserSpreadsheets = async () => {
@@ -178,7 +180,16 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
     setActionError(null);
     setActionSuccess(null);
     try {
-      // Step 1: Obtain Google OAuth token via isolated Firebase popup (never overwrites admin session)
+      // Step 1: Prefer server-side authorization-code flow with offline access when server OAuth credentials are configured
+      if (sheetsConfig.hasServerOAuthCredentials) {
+        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken);
+        if (authUrlRes && authUrlRes.success && authUrlRes.authUrl) {
+          window.location.href = authUrlRes.authUrl;
+          return;
+        }
+      }
+
+      // Step 2: Otherwise obtain a Google OAuth token via isolated Firebase popup (never overwrites admin session)
       let popupToken: { accessToken: string; email: string } | null = null;
       try {
         popupToken = await FirebaseAuthService.requestSheetsAccessToken();
@@ -203,9 +214,14 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
       );
 
       if (connectRes && connectRes.success) {
-        setActionSuccess('Google Sheets connected successfully!');
-        await loadSheetsStatus();
-        setTimeout(() => setActionSuccess(null), 5000);
+        const updatedStatus = await loadSheetsStatus();
+        if (!updatedStatus?.spreadsheetId) {
+          setActionSuccess('Google Sheets connected! Please create or select a destination spreadsheet to start syncing.');
+          openSpreadsheetModal();
+        } else {
+          setActionSuccess('Google Sheets connected successfully!');
+          setTimeout(() => setActionSuccess(null), 5000);
+        }
       } else {
         setActionError(
           connectRes?.error || 'Could not save Google Sheets connection on the server. Please try again.'
@@ -219,6 +235,12 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   };
 
   const handleSyncSubscribers = async () => {
+    if (!sheetsConfig.spreadsheetId) {
+      setActionError('Please create or select a destination spreadsheet before syncing.');
+      openSpreadsheetModal();
+      return;
+    }
+
     setSheetsSyncing(true);
     setActionSuccess(null);
     setActionError(null);
@@ -230,6 +252,9 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         setTimeout(() => setActionSuccess(null), 6000);
       } else {
         setActionError(res?.error || 'Failed to sync with Google Sheets');
+        if (res?.code === 'missing_spreadsheet') {
+          openSpreadsheetModal();
+        }
       }
     } catch (err: any) {
       setActionError(err?.message || 'Error syncing with Google Sheets');
@@ -239,6 +264,15 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   };
 
   const handleTestConnection = async () => {
+    if (!sheetsConfig.spreadsheetId) {
+      setTestResult({
+        success: false,
+        message: 'No spreadsheet selected yet. Please create or select a destination spreadsheet first.'
+      });
+      openSpreadsheetModal();
+      return;
+    }
+
     setSheetsTesting(true);
     setTestResult(null);
     setActionError(null);
@@ -618,13 +652,22 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
           ) : (
             <div className="flex items-center gap-1.5">
               <button
-                onClick={handleSyncSubscribers}
+                onClick={sheetsConfig.spreadsheetId ? handleSyncSubscribers : openSpreadsheetModal}
                 disabled={sheetsSyncing || sheetsLoading}
                 className="px-3.5 py-2.5 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                title="Synchronize subscribers with connected Google Sheet"
+                title={sheetsConfig.spreadsheetId ? 'Synchronize subscribers with connected Google Sheet' : 'Select or create a destination Google Sheet'}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
-                <span>{sheetsSyncing ? 'Syncing...' : 'Sync Google Sheets'}</span>
+                {sheetsConfig.spreadsheetId ? (
+                  <>
+                    <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
+                    <span>{sheetsSyncing ? 'Syncing...' : 'Sync Google Sheets'}</span>
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Select Spreadsheet</span>
+                  </>
+                )}
               </button>
               {sheetsConfig.spreadsheetUrl && (
                 <a
@@ -724,8 +767,12 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block mt-1" title={sheetsConfig.connectedEmail}>
                   {sheetsConfig.connectedEmail || 'Google Administrator'}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  OAuth 2.0 Authenticated
+                <span className={`text-[10px] block mt-0.5 font-medium ${sheetsConfig.autoRefreshReady ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {sheetsConfig.autoRefreshReady
+                    ? 'Auto-refresh active (offline access)'
+                    : sheetsConfig.tokenStatus === 'expired'
+                    ? 'Session expired — reconnect to renew'
+                    : 'Short-lived session'}
                 </span>
               </div>
 
@@ -787,13 +834,15 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                   Sync Status
                 </span>
                 <div className="flex items-center gap-1.5 mt-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span className={`w-1.5 h-1.5 rounded-full ${sheetsConfig.spreadsheetId ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    Auto-Sync Active
+                    {sheetsConfig.spreadsheetId ? 'Auto-Sync Active' : 'Needs Spreadsheet'}
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {sheetsConfig.lastSyncAt
+                  {!sheetsConfig.spreadsheetId
+                    ? 'Choose a sheet to start syncing'
+                    : sheetsConfig.lastSyncAt
                     ? `Last synced: ${new Date(sheetsConfig.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${sheetsConfig.lastSyncCount || 0} rows)`
                     : 'Awaiting initial sync'}
                 </span>
@@ -804,13 +853,22 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={handleSyncSubscribers}
+                  onClick={sheetsConfig.spreadsheetId ? handleSyncSubscribers : openSpreadsheetModal}
                   disabled={sheetsSyncing || sheetsLoading}
                   className="px-4 py-2 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                  title="Run full sync between Firestore and Google Sheets"
+                  title={sheetsConfig.spreadsheetId ? 'Run full sync between Firestore and Google Sheets' : 'Create or select a destination spreadsheet first'}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
-                  <span>{sheetsSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                  {sheetsConfig.spreadsheetId ? (
+                    <>
+                      <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
+                      <span>{sheetsSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Select Spreadsheet</span>
+                    </>
+                  )}
                 </button>
 
                 <button
@@ -1035,13 +1093,22 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
               </button>
             ) : (
               <button
-                onClick={handleSyncSubscribers}
+                onClick={sheetsConfig.spreadsheetId ? handleSyncSubscribers : openSpreadsheetModal}
                 disabled={sheetsSyncing || sheetsLoading}
                 className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#006B3F] dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer"
-                title="Sync Subscribers to Google Sheets"
+                title={sheetsConfig.spreadsheetId ? 'Sync Subscribers to Google Sheets' : 'Select or create a destination spreadsheet'}
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#0F9D58] ${sheetsSyncing ? 'animate-spin' : ''}`} />
-                <span>{sheetsSyncing ? 'Syncing...' : 'Sync to Sheets'}</span>
+                {sheetsConfig.spreadsheetId ? (
+                  <>
+                    <RefreshCw className={`w-3.5 h-3.5 text-[#0F9D58] ${sheetsSyncing ? 'animate-spin' : ''}`} />
+                    <span>{sheetsSyncing ? 'Syncing...' : 'Sync to Sheets'}</span>
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#0F9D58]" />
+                    <span>Select Sheet</span>
+                  </>
+                )}
               </button>
             )}
           </div>

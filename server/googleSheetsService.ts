@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { Request } from 'express';
@@ -12,7 +13,22 @@ import {
 } from './alertsStore.ts';
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const GOOGLE_SHEETS_CONFIG_FILE = path.resolve(process.cwd(), 'data', 'google_sheets_config.json');
+const DEFAULT_GOOGLE_SHEETS_CONFIG_FILE = path.resolve(process.cwd(), 'data', 'google_sheets_config.json');
+function getGoogleSheetsConfigFile(): string {
+  const custom = (process.env.GOOGLE_SHEETS_CONFIG_PATH || '').trim();
+  return custom ? path.resolve(custom) : DEFAULT_GOOGLE_SHEETS_CONFIG_FILE;
+}
+const TOKEN_REFRESH_BUFFER_MS = 120_000;
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const IN_MEMORY_STATE_SECRET = crypto.randomBytes(32).toString('hex');
+
+export type GoogleTokenStatus = 'valid' | 'expiring_soon' | 'expired' | 'missing';
+
+export interface GoogleTokenHealth {
+  hasRefreshToken: boolean;
+  tokenExpiresAt: number | null;
+  tokenStatus: GoogleTokenStatus;
+}
 
 export interface GoogleSheetsTokens {
   access_token?: string;
@@ -210,8 +226,9 @@ function getSettingsDocRestUrl(): string {
 function readDiskConfig(): GoogleSheetsConfigState {
   if (!IS_VERCEL) {
     try {
-      if (fs.existsSync(GOOGLE_SHEETS_CONFIG_FILE)) {
-        const raw = fs.readFileSync(GOOGLE_SHEETS_CONFIG_FILE, 'utf8');
+      const configFile = getGoogleSheetsConfigFile();
+      if (fs.existsSync(configFile)) {
+        const raw = fs.readFileSync(configFile, 'utf8');
         const parsed = JSON.parse(raw);
         return { ...DEFAULT_CONFIG, ...parsed };
       }
@@ -235,11 +252,36 @@ function mergeConfigStates(
   if (!remote || typeof remote !== 'object') return { ...DEFAULT_CONFIG, ...base };
 
   const remoteDisconnected = remote.isConnected === false;
-  const mergedTokens = remoteDisconnected
-    ? null
-    : (remote.tokens && (remote.tokens.access_token || remote.tokens.refresh_token))
-      ? remote.tokens
-      : (base.tokens || null);
+  let mergedTokens: GoogleSheetsTokens | null = null;
+  if (!remoteDisconnected) {
+    const baseTokens = base.tokens || null;
+    const remoteTokens = remote.tokens || null;
+    if (remoteTokens && (remoteTokens.access_token || remoteTokens.refresh_token)) {
+      const preservedRefresh = remoteTokens.refresh_token || baseTokens?.refresh_token || '';
+      const useRemoteAccess = Boolean(remoteTokens.access_token);
+      const baseExpiry = baseTokens?.expiry_date || 0;
+      const remoteExpiry = remoteTokens.expiry_date || 0;
+      const baseIsNewerValid =
+        Boolean(baseTokens?.access_token) &&
+        baseExpiry > remoteExpiry &&
+        baseExpiry > Date.now();
+      mergedTokens = {
+        ...(baseTokens || {}),
+        ...remoteTokens,
+        access_token: baseIsNewerValid
+          ? baseTokens!.access_token
+          : useRemoteAccess
+            ? remoteTokens.access_token
+            : baseTokens?.access_token || '',
+        expiry_date: baseIsNewerValid ? baseExpiry : remoteExpiry || baseExpiry || 0,
+        refresh_token: preservedRefresh,
+        token_type: remoteTokens.token_type || baseTokens?.token_type || 'Bearer',
+        scope: remoteTokens.scope || baseTokens?.scope || ''
+      };
+    } else if (baseTokens && (baseTokens.access_token || baseTokens.refresh_token)) {
+      mergedTokens = { ...baseTokens };
+    }
+  }
 
   return {
     ...DEFAULT_CONFIG,
@@ -296,9 +338,20 @@ export async function saveGoogleSheetsConfig(
   authToken?: string
 ): Promise<{ firestoreSynced: boolean; diskSynced: boolean; error?: string }> {
   const now = new Date().toISOString();
+  const isDisconnecting = updated.isConnected === false && updated.tokens === null;
+  let safeTokens: GoogleSheetsTokens | null = updated.tokens ? { ...updated.tokens } : null;
+  if (!isDisconnecting && inMemoryConfigState.tokens?.refresh_token) {
+    if (!safeTokens) {
+      safeTokens = { ...inMemoryConfigState.tokens };
+    } else if (!safeTokens.refresh_token) {
+      safeTokens.refresh_token = inMemoryConfigState.tokens.refresh_token;
+    }
+  }
+
   const normalized: GoogleSheetsConfigState = {
     ...DEFAULT_CONFIG,
     ...updated,
+    tokens: isDisconnecting ? null : safeTokens,
     updatedAt: now
   };
   inMemoryConfigState = normalized;
@@ -306,11 +359,12 @@ export async function saveGoogleSheetsConfig(
   let diskSynced = false;
   if (!IS_VERCEL) {
     try {
-      const dir = path.dirname(GOOGLE_SHEETS_CONFIG_FILE);
+      const configFile = getGoogleSheetsConfigFile();
+      const dir = path.dirname(configFile);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(GOOGLE_SHEETS_CONFIG_FILE, JSON.stringify(normalized, null, 2), 'utf8');
+      fs.writeFileSync(configFile, JSON.stringify(normalized, null, 2), 'utf8');
       diskSynced = true;
     } catch (err: any) {
       console.warn('[GoogleSheets] Could not write config to disk:', err?.message || err);
@@ -470,50 +524,191 @@ function parseGoogleApiError(errText: string, fallbackStatus: number): string {
   return clean ? `${clean.slice(0, 180)} (HTTP ${fallbackStatus})` : `Google API returned HTTP ${fallbackStatus}`;
 }
 
+function getOAuthStateSigningKey(cfg: GoogleSheetsConfigState = inMemoryConfigState): string {
+  const creds = getGoogleOAuthCredentials(cfg);
+  return (process.env.GOOGLE_OAUTH_STATE_SECRET || creds.clientSecret || IN_MEMORY_STATE_SECRET).trim();
+}
+
+export function createSignedOAuthState(
+  uid: string,
+  cfg: GoogleSheetsConfigState = inMemoryConfigState
+): string {
+  const payload = {
+    uid: uid || 'admin',
+    ts: Date.now(),
+    nonce: crypto.randomBytes(16).toString('hex')
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getOAuthStateSigningKey(cfg)).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySignedOAuthState(
+  state: string | undefined,
+  cfg: GoogleSheetsConfigState = inMemoryConfigState
+): { valid: boolean; uid?: string; reason?: string } {
+  if (!state || typeof state !== 'string') {
+    return { valid: false, reason: 'missing_state' };
+  }
+  const parts = state.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, reason: 'invalid_state_format' };
+  }
+  const [encoded, receivedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getOAuthStateSigningKey(cfg))
+    .update(encoded)
+    .digest('base64url');
+
+  const recvBuf = Buffer.from(receivedSig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (recvBuf.length !== expBuf.length || !crypto.timingSafeEqual(recvBuf, expBuf)) {
+    return { valid: false, reason: 'invalid_state_signature' };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    const ts = Number(parsed?.ts || 0);
+    if (!ts || Date.now() - ts > OAUTH_STATE_TTL_MS || ts - Date.now() > 60_000) {
+      return { valid: false, reason: 'expired_state' };
+    }
+    return { valid: true, uid: typeof parsed?.uid === 'string' ? parsed.uid : 'admin' };
+  } catch {
+    return { valid: false, reason: 'malformed_state_payload' };
+  }
+}
+
+export function getGoogleTokenHealth(cfg: GoogleSheetsConfigState): GoogleTokenHealth {
+  const hasRefreshToken = Boolean(cfg.tokens?.refresh_token && cfg.tokens.refresh_token.trim());
+  const hasAccessToken = Boolean(cfg.tokens?.access_token && cfg.tokens.access_token.trim());
+  const expiry = cfg.tokens?.expiry_date && cfg.tokens.expiry_date > 0 ? cfg.tokens.expiry_date : null;
+
+  if (!cfg.isConnected || (!hasAccessToken && !hasRefreshToken)) {
+    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'missing' };
+  }
+
+  if (!hasAccessToken) {
+    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: hasRefreshToken ? 'expired' : 'missing' };
+  }
+
+  if (!expiry) {
+    return { hasRefreshToken, tokenExpiresAt: null, tokenStatus: 'valid' };
+  }
+
+  const remaining = expiry - Date.now();
+  if (remaining <= 0) {
+    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'expired' };
+  }
+  if (remaining <= TOKEN_REFRESH_BUFFER_MS) {
+    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'expiring_soon' };
+  }
+  return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'valid' };
+}
+
+let inFlightTokenRefresh: Promise<string | null> | null = null;
+let inFlightRefreshKey: string | null = null;
+let inFlightRefreshSeq = 0;
+
+function applyRefreshedTokens(target: GoogleSheetsConfigState, nextTokens: GoogleSheetsTokens) {
+  target.tokens = { ...nextTokens };
+}
+
 export async function refreshGoogleAccessToken(
   cfg: GoogleSheetsConfigState,
-  authToken?: string
+  authToken?: string,
+  options: { force?: boolean } = {}
 ): Promise<string | null> {
   const creds = getGoogleOAuthCredentials(cfg);
-  const refreshToken = cfg.tokens?.refresh_token;
+  const refreshToken = (cfg.tokens?.refresh_token || inMemoryConfigState.tokens?.refresh_token || '').trim();
   if (!refreshToken || !creds.clientId || !creds.clientSecret) {
     return null;
   }
 
-  const params = new URLSearchParams({
-    client_id: creds.clientId,
-    client_secret: creds.clientSecret,
-    refresh_token: refreshToken,
-    grant_type: 'refresh_token'
-  });
+  const refreshKey = crypto.createHash('sha256').update(refreshToken).digest('hex').slice(0, 16);
 
-  const resp = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: params.toString(),
-    signal: AbortSignal.timeout(8000)
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    console.warn('[GoogleSheets] Refresh token request failed:', parseGoogleApiError(errText, resp.status));
-    return null;
+  // Deduplicate simultaneous refresh calls so they never race or overwrite each other
+  if (inFlightTokenRefresh && inFlightRefreshKey === refreshKey) {
+    const sharedToken = await inFlightTokenRefresh;
+    if (sharedToken && inMemoryConfigState.tokens) {
+      applyRefreshedTokens(cfg, inMemoryConfigState.tokens);
+    }
+    return sharedToken;
   }
 
-  const data = (await resp.json()) as any;
-  if (!data.access_token) return null;
+  // If another request already refreshed the access token in memory recently, reuse it
+  if (
+    !options.force &&
+    inMemoryConfigState.tokens?.refresh_token === refreshToken &&
+    inMemoryConfigState.tokens?.access_token &&
+    inMemoryConfigState.tokens.access_token !== cfg.tokens?.access_token &&
+    (inMemoryConfigState.tokens.expiry_date || 0) > Date.now() + TOKEN_REFRESH_BUFFER_MS
+  ) {
+    applyRefreshedTokens(cfg, inMemoryConfigState.tokens);
+    return inMemoryConfigState.tokens.access_token;
+  }
 
-  const newExpiry = Date.now() + (data.expires_in || 3600) * 1000;
-  const updated: GoogleSheetsConfigState = {
-    ...cfg,
-    tokens: {
-      ...(cfg.tokens || {}),
-      access_token: data.access_token,
-      expiry_date: newExpiry
+  const seq = ++inFlightRefreshSeq;
+  inFlightRefreshKey = refreshKey;
+  const refreshPromise = (async (): Promise<string | null> => {
+    try {
+      const params = new URLSearchParams({
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token'
+      });
+
+      const resp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString(),
+        signal: AbortSignal.timeout(8000)
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        console.warn('[GoogleSheets] Refresh token request failed:', parseGoogleApiError(errText, resp.status));
+        return null;
+      }
+
+      const data = (await resp.json()) as any;
+      if (!data.access_token) return null;
+
+      const newExpiry = Date.now() + (Number(data.expires_in) || 3600) * 1000;
+      const baseState = inMemoryConfigState.isConnected ? inMemoryConfigState : cfg;
+      const nextTokens: GoogleSheetsTokens = {
+        ...(baseState.tokens || cfg.tokens || {}),
+        access_token: data.access_token,
+        // Preserve existing refresh_token when Google does not return a replacement
+        refresh_token: data.refresh_token || refreshToken,
+        expiry_date: newExpiry,
+        token_type: data.token_type || cfg.tokens?.token_type || 'Bearer',
+        scope: data.scope || cfg.tokens?.scope || ''
+      };
+
+      const updated: GoogleSheetsConfigState = {
+        ...baseState,
+        ...cfg,
+        isConnected: true,
+        tokens: nextTokens
+      };
+
+      applyRefreshedTokens(cfg, nextTokens);
+      await saveGoogleSheetsConfig(updated, authToken);
+      return data.access_token;
+    } catch (err: any) {
+      console.warn('[GoogleSheets] Refresh token network error:', err?.message || err);
+      return null;
+    } finally {
+      if (inFlightRefreshSeq === seq) {
+        inFlightTokenRefresh = null;
+        inFlightRefreshKey = null;
+      }
     }
-  };
-  await saveGoogleSheetsConfig(updated, authToken);
-  return data.access_token;
+  })();
+
+  inFlightTokenRefresh = refreshPromise;
+  return refreshPromise;
 }
 
 export async function getOrRefreshGoogleAccessToken(
@@ -524,11 +719,11 @@ export async function getOrRefreshGoogleAccessToken(
   const nowMs = Date.now();
   const expiry = cfg.tokens?.expiry_date || 0;
 
-  if (cfg.tokens?.access_token && (expiry === 0 || expiry > nowMs + 120000)) {
+  if (cfg.tokens?.access_token && (expiry === 0 || expiry > nowMs + TOKEN_REFRESH_BUFFER_MS)) {
     return cfg.tokens.access_token;
   }
 
-  if (cfg.tokens?.refresh_token) {
+  if (cfg.tokens?.refresh_token || inMemoryConfigState.tokens?.refresh_token) {
     const refreshed = await refreshGoogleAccessToken(cfg, authToken);
     if (refreshed) return refreshed;
   }
@@ -548,13 +743,13 @@ export async function getOrRefreshGoogleAccessToken(
   );
 }
 
-async function fetchGoogleApiWithAuth(
+export async function fetchGoogleApiWithAuth(
   url: string,
   init: RequestInit,
   cfg: GoogleSheetsConfigState,
   options: { overrideAccessToken?: string; authToken?: string } = {}
 ): Promise<globalThis.Response> {
-  let token = await getOrRefreshGoogleAccessToken(cfg, options);
+  const token = await getOrRefreshGoogleAccessToken(cfg, options);
 
   const runFetch = (bearer: string) => {
     const headers = new Headers(init.headers || {});
@@ -568,8 +763,8 @@ async function fetchGoogleApiWithAuth(
 
   let resp = await runFetch(token);
   if (resp.status === 401) {
-    // Try refresh_token first, then override token
-    const refreshed = await refreshGoogleAccessToken(cfg, options.authToken);
+    // Force refresh using saved refresh_token first, then override token
+    const refreshed = await refreshGoogleAccessToken(cfg, options.authToken, { force: true });
     if (refreshed && refreshed !== token) {
       resp = await runFetch(refreshed);
     } else if (options.overrideAccessToken && options.overrideAccessToken !== token) {
@@ -859,14 +1054,14 @@ export async function createStructuredSpreadsheet(
   const spreadsheetId = createdData.spreadsheetId;
   const spreadsheetUrl = createdData.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
 
-  const rangeA1 = `'${sheetTitle.replace(/'/g, "''")}'!A1:X1`;
+  const rangeA1 = `${escapeSheetRangeTab(sheetTitle)}!A1:X1`;
   const headerResp = await fetchGoogleApiWithAuth(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(rangeA1)}?valueInputOption=USER_ENTERED`,
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        range: `${sheetTitle}!A1:X1`,
+        range: rangeA1,
         majorDimension: 'ROWS',
         values: [GOOGLE_SHEETS_HEADERS]
       })

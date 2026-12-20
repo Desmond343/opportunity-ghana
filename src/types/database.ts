@@ -465,6 +465,13 @@ export interface GoogleSheetsConfig {
   lastSyncStatus?: 'success' | 'failed' | 'idle';
   lastSyncError?: string | null;
   hasCredentials?: boolean;
+  hasServerOAuthCredentials?: boolean;
+  hasPopupOAuthClientId?: boolean;
+  hasRefreshToken?: boolean;
+  autoRefreshReady?: boolean;
+  tokenExpiresAt?: number | null;
+  tokenStatus?: 'valid' | 'expiring_soon' | 'expired' | 'missing';
+  authMode?: 'offline_auto_refresh' | 'popup_short_lived' | 'disconnected';
   clientIdConfigured?: boolean;
   clientIdMasked?: string;
   redirectUri?: string;

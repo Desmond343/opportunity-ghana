@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../services/authContext';
+import { isValidAuthEmail, normalizeAuthEmail } from '../services/firebase/authService';
 import { EDUCATION_LEVELS } from '../data/categories';
 import {
   ArrowRight,
@@ -8,7 +9,9 @@ import {
   Check,
   AlertCircle,
   Eye,
-  EyeOff
+  EyeOff,
+  Loader2,
+  X
 } from 'lucide-react';
 
 interface AuthPageProps {
@@ -16,22 +19,134 @@ interface AuthPageProps {
   onNavigate: (path: string) => void;
 }
 
+type ErrorAction = 'forgot-password' | 'switch-to-login' | 'switch-to-signup' | null;
+
+interface AuthErrorFeedback {
+  message: string;
+  action: ErrorAction;
+}
+
+export function mapAuthError(err: any, isLogin: boolean): AuthErrorFeedback {
+  const code: string = err?.code || '';
+
+  switch (code) {
+    case 'auth/invalid-credential':
+      return {
+        message: isLogin
+          ? 'Incorrect email address or password. Please check your details and try again, or reset your password.'
+          : 'Unable to complete registration with these credentials. Please check your email and password and try again.',
+        action: isLogin ? 'forgot-password' : null
+      };
+    case 'auth/wrong-password':
+      return {
+        message: 'Incorrect password for this account. Please try again or use Forgot Password to reset it.',
+        action: 'forgot-password'
+      };
+    case 'auth/user-not-found':
+      return {
+        message: 'No account was found with this email address. Please check for typos or create a new account.',
+        action: 'switch-to-signup'
+      };
+    case 'auth/email-already-in-use':
+      return {
+        message: 'An account with this email address already exists. Please sign in instead, or reset your password if you forgot it.',
+        action: 'switch-to-login'
+      };
+    case 'auth/invalid-email':
+      return {
+        message: 'Please enter a valid email address (for example, name@example.com).',
+        action: null
+      };
+    case 'auth/missing-password':
+      return {
+        message: 'Please enter your password to continue.',
+        action: null
+      };
+    case 'auth/weak-password':
+      return {
+        message: 'Password is too weak. Please use at least 6 characters (8+ with letters and numbers recommended).',
+        action: null
+      };
+    case 'auth/user-disabled':
+      return {
+        message: 'This account has been disabled. Please contact Opportunity Ghana support for assistance.',
+        action: null
+      };
+    case 'auth/too-many-requests':
+      return {
+        message: 'Too many unsuccessful attempts. For security, please wait a few minutes or reset your password.',
+        action: 'forgot-password'
+      };
+    case 'auth/network-request-failed':
+      return {
+        message: 'Network connection error. Please check your internet connection and try again.',
+        action: null
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        message: 'Email/password sign-in is currently unavailable in Firebase Console for project "opportunity-ghana". Please contact the administrator.',
+        action: null
+      };
+    case 'auth/not-initialized':
+      return {
+        message: 'Authentication service is not ready yet. Please refresh the page and try again.',
+        action: null
+      };
+    default:
+      return {
+        message: err?.message || 'Authentication error. Please try again.',
+        action: null
+      };
+  }
+}
+
 export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
-  const { loginWithPassword, loginWithGoogle, signup, isFirebaseActive } = useAuth();
+  const { loginWithPassword, loginWithGoogle, signup } = useAuth();
   const [isLogin, setIsLogin] = useState(mode === 'login');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [educationLevel, setEducationLevel] = useState('Undergraduate (Bachelor)');
   const [university, setUniversity] = useState('');
   const [course, setCourse] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorAction, setErrorAction] = useState<ErrorAction>(null);
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
+  // Keep form mode strictly synchronized with route prop changes (/login <-> /signup)
+  useEffect(() => {
+    setIsLogin(mode === 'login');
+    setErrorMsg(null);
+    setErrorAction(null);
+    setUnauthorizedDomain(null);
+    setPassword('');
+    setConfirmPassword('');
+    setLoading(false);
+  }, [mode]);
+
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const passwordsMatch = !isLogin && confirmPassword.length > 0 && password === confirmPassword;
+  const passwordsMismatch = !isLogin && confirmPassword.length > 0 && password !== confirmPassword;
+
+  const switchMode = (targetLogin: boolean, syncUrl = true) => {
+    setIsLogin(targetLogin);
+    setErrorMsg(null);
+    setErrorAction(null);
+    setUnauthorizedDomain(null);
+    setPassword('');
+    setConfirmPassword('');
+    if (syncUrl) {
+      const targetPath = targetLogin ? '/login' : '/signup';
+      if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+  };
 
   const handleCopyDomain = async (domainToCopy: string) => {
     try {
@@ -39,37 +154,62 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
       setCopiedDomain(true);
       setTimeout(() => setCopiedDomain(false), 2500);
     } catch {
-      // Fallback
+      // Clipboard API may be unavailable in restricted contexts
     }
+  };
+
+  const handleForgotPassword = () => {
+    const cleanEmail = normalizeAuthEmail(email);
+    onNavigate(cleanEmail ? `/forgot-password?email=${encodeURIComponent(cleanEmail)}` : '/forgot-password');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    if (loading) return;
+
     setErrorMsg(null);
+    setErrorAction(null);
     setUnauthorizedDomain(null);
+
+    const cleanEmail = normalizeAuthEmail(email);
+
+    if (!cleanEmail || !isValidAuthEmail(cleanEmail)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    if (isLogin) {
+      if (!password) {
+        setErrorMsg('Please enter your password.');
+        return;
+      }
+    } else {
+      if (!name.trim()) {
+        setErrorMsg('Please enter your full name.');
+        return;
+      }
+      if (!password || password.length < 6) {
+        setErrorMsg('Password must be at least 6 characters long.');
+        return;
+      }
+      if (!confirmPassword) {
+        setErrorMsg('Please confirm your password.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Passwords do not match. Please re-enter both password fields.');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
       if (isLogin) {
-        if (!email.trim() || !password.trim()) {
-          setErrorMsg('Please enter your email address and password.');
-          setLoading(false);
-          return;
-        }
-        await loginWithPassword(email.trim(), password);
+        await loginWithPassword(cleanEmail, password);
       } else {
-        if (!email.trim() || !password || !name.trim()) {
-          setErrorMsg('Please complete all required fields.');
-          setLoading(false);
-          return;
-        }
-        if (password.length < 6) {
-          setErrorMsg('Password must be at least 6 characters long.');
-          setLoading(false);
-          return;
-        }
         await signup(
           {
-            email: email.trim(),
+            email: cleanEmail,
             name: name.trim(),
             educationLevel,
             university: university.trim(),
@@ -81,28 +221,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
       }
       onNavigate('/');
     } catch (err: any) {
-      let msg = err?.message || 'Authentication error. Please try again.';
-      if (err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password' || err?.code === 'auth/user-not-found') {
-        msg = 'Invalid email address or password. Please verify your credentials.';
-        console.warn('[Opportunity Ghana] Auth credentials mismatch:', err?.code);
-      } else if (err?.code === 'auth/email-already-in-use') {
-        msg = 'An account with this email address already exists. Please sign in instead.';
-        console.warn('[Opportunity Ghana] Auth email already registered:', err?.code);
-      } else if (err?.code === 'auth/weak-password') {
-        msg = 'Password is too weak. Please use at least 6 characters with a combination of letters and numbers.';
-        console.warn('[Opportunity Ghana] Auth weak password:', err?.code);
+      const feedback = mapAuthError(err, isLogin);
+      if (
+        err?.code === 'auth/invalid-credential' ||
+        err?.code === 'auth/wrong-password' ||
+        err?.code === 'auth/user-not-found' ||
+        err?.code === 'auth/email-already-in-use' ||
+        err?.code === 'auth/weak-password'
+      ) {
+        console.warn('[Opportunity Ghana] Auth rejected:', err?.code, err?.message);
       } else {
         console.error('[Opportunity Ghana] Auth submission error:', err);
       }
-      setErrorMsg(msg);
+      setErrorMsg(feedback.message);
+      setErrorAction(feedback.action);
     } finally {
       setLoading(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
+    if (loading) return;
     setLoading(true);
     setErrorMsg(null);
+    setErrorAction(null);
     setUnauthorizedDomain(null);
     try {
       await loginWithGoogle();
@@ -124,7 +266,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
         console.info('[Opportunity Ghana] Google sign-in popup dismissed by user.');
       } else {
         console.error('[Opportunity Ghana] Google sign-in error:', err);
-        setErrorMsg(err?.message || 'Google sign-in could not be completed. Please try again.');
+        const feedback = mapAuthError(err, true);
+        setErrorMsg(feedback.message);
+        setErrorAction(feedback.action);
       }
     } finally {
       setLoading(false);
@@ -146,7 +290,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
           {isLogin ? 'Welcome Back' : 'Create Your Account'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Sign in to save opportunities, configure alerts, and track deadlines.
+          {isLogin
+            ? 'Sign in to save opportunities, configure alerts, and track deadlines.'
+            : 'Create your free account to save opportunities and receive personalized alerts.'}
         </p>
       </div>
 
@@ -214,8 +360,57 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
         )}
 
         {errorMsg && (
-          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-semibold leading-relaxed">
-            {errorMsg}
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs leading-relaxed space-y-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span className="font-semibold">{errorMsg}</span>
+            </div>
+
+            {errorAction === 'forgot-password' && (
+              <div className="flex flex-wrap items-center gap-3 pl-6 pt-0.5">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  className="text-xs font-bold text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Reset Password →
+                </button>
+              </div>
+            )}
+
+            {errorAction === 'switch-to-login' && (
+              <div className="flex flex-wrap items-center gap-3 pl-6 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => switchMode(true)}
+                  className="text-xs font-bold text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Sign In with This Email →
+                </button>
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:underline cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+              </div>
+            )}
+
+            {errorAction === 'switch-to-signup' && (
+              <div className="flex flex-wrap items-center gap-3 pl-6 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => switchMode(false)}
+                  className="text-xs font-bold text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Create an Account →
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -224,7 +419,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={loading}
-          className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 shadow-2xs transition-colors cursor-pointer"
+          className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 shadow-2xs transition-colors cursor-pointer"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24">
             <path
@@ -253,16 +448,23 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
           <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {!isLogin && (
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
               <input
                 type="text"
+                autoComplete="name"
                 required
                 placeholder="Enter your full name"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (errorMsg) {
+                    setErrorMsg(null);
+                    setErrorAction(null);
+                  }
+                }}
                 className="w-full text-xs p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
@@ -272,10 +474,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
             <input
               type="email"
+              autoComplete="email"
               required
               placeholder="Enter your email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorMsg) {
+                  setErrorMsg(null);
+                  setErrorAction(null);
+                }
+              }}
               className="w-full text-xs p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
           </div>
@@ -286,7 +495,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
               {isLogin && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('/forgot-password')}
+                  onClick={handleForgotPassword}
                   className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer transition-colors"
                 >
                   Forgot Password?
@@ -296,10 +505,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
                 required
-                placeholder="Enter password"
+                placeholder={isLogin ? 'Enter password' : 'Create password (min. 6 characters)'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) {
+                    setErrorMsg(null);
+                    setErrorAction(null);
+                  }
+                }}
                 className="w-full text-xs p-2.5 pr-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
               <button
@@ -316,7 +532,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">Can't sign in?</span>
                 <button
                   type="button"
-                  onClick={() => onNavigate('/forgot-password')}
+                  onClick={handleForgotPassword}
                   className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer flex items-center gap-1"
                 >
                   <span>Forgot Password?</span>
@@ -328,6 +544,56 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
 
           {!isLogin && (
             <>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Confirm Password</label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    placeholder="Re-enter your password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (errorMsg) {
+                        setErrorMsg(null);
+                        setErrorAction(null);
+                      }
+                    }}
+                    className={`w-full text-xs p-2.5 pr-10 rounded-xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
+                      passwordsMismatch
+                        ? 'border-rose-400 dark:border-rose-700 focus:ring-rose-500/20'
+                        : passwordsMatch
+                        ? 'border-emerald-400 dark:border-emerald-700 focus:ring-emerald-500/20'
+                        : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500/20'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer transition-colors"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {confirmPassword.length > 0 && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+                    {passwordsMatch ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-700 dark:text-emerald-400 font-medium">Passwords match</span>
+                      </>
+                    ) : (
+                      <>
+                        <X className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                        <span className="text-rose-600 dark:text-rose-400 font-medium">Passwords do not match</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Education Level</label>
                 <select
@@ -370,19 +636,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-70 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
           >
-            {loading ? 'Authenticating...' : isLogin ? 'Sign In to Opportunity Ghana' : 'Create Account'}
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{isLogin ? 'Signing In...' : 'Creating Account...'}</span>
+              </>
+            ) : isLogin ? (
+              'Sign In to Opportunity Ghana'
+            ) : (
+              'Create Account'
+            )}
           </button>
         </form>
 
         <div className="pt-2 text-center">
           <button
-            onClick={() => {
-              setIsLogin(!isLogin);
-              setErrorMsg(null);
-              setUnauthorizedDomain(null);
-            }}
+            type="button"
+            onClick={() => switchMode(!isLogin)}
             className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
           >
             {isLogin

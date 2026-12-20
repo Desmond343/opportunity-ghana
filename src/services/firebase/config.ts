@@ -43,7 +43,8 @@ let appInstance: FirebaseApp | null = null;
 
 if (isFirebaseConfigured) {
   try {
-    appInstance = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+    const existingDefaultApp = getApps().find((candidate) => candidate.name === '[DEFAULT]');
+    appInstance = existingDefaultApp || initializeApp(firebaseConfig);
     console.info('[Opportunity Ghana] Firebase initialized successfully with project:', firebaseConfig.projectId);
   } catch (error) {
     console.warn('[Opportunity Ghana] Error during Firebase initializeApp:', error);

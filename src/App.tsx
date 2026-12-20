@@ -226,13 +226,13 @@ export function AppContent() {
     }
 
     if (pathname === '/login') {
-      return <AuthPage mode="login" onNavigate={navigate} />;
+      return <AuthPage key="login" mode="login" onNavigate={navigate} />;
     }
     if (pathname === '/signup') {
-      return <AuthPage mode="signup" onNavigate={navigate} />;
+      return <AuthPage key="signup" mode="signup" onNavigate={navigate} />;
     }
     if (pathname === '/forgot-password') {
-      return <ForgotPasswordPage onNavigate={navigate} />;
+      return <ForgotPasswordPage onNavigate={navigate} queryString={queryString} />;
     }
     if (
       pathname === '/reset-password' ||
