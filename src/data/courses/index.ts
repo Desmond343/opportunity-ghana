@@ -1,8 +1,8 @@
-import { Resource } from '../../types/database';
-import { TECH_COURSES } from './techCourses';
-import { BUSINESS_COURSES } from './businessCourses';
-import { SPECIALTY_COURSES } from './specialtyCourses';
-import { NEW_VERIFIED_FREE_COURSES } from './newVerifiedCourses';
+import type { Resource } from '../../types/database.ts';
+import { TECH_COURSES } from './techCourses.ts';
+import { BUSINESS_COURSES } from './businessCourses.ts';
+import { SPECIALTY_COURSES } from './specialtyCourses.ts';
+import { NEW_VERIFIED_FREE_COURSES } from './newVerifiedCourses.ts';
 
 /**
  * Complete collection of verified free online courses and professional training programs.

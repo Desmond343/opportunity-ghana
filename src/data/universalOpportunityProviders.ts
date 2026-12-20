@@ -1,9 +1,9 @@
 import {
   VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS,
-  OfficialScholarshipProviderSeed
-} from './scholarshipProviders';
-import { GLOBAL_OPPORTUNITIES } from './globalOpportunities';
-import type { Opportunity } from '../types/database';
+  type OfficialScholarshipProviderSeed
+} from './scholarshipProviders.ts';
+import { GLOBAL_OPPORTUNITIES } from './globalOpportunities.ts';
+import type { Opportunity } from '../types/database.ts';
 
 const NOW = '2026-12-19T00:00:00.000Z';
 

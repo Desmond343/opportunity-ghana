@@ -1,7 +1,7 @@
-import { Opportunity } from '../types/database';
-import { GLOBAL_SCHOLARSHIPS_AND_FELLOWSHIPS } from './globalScholarshipsAndFellowships';
-import { GLOBAL_GRANTS_ENTREP_COMPETITIONS } from './globalGrantsEntrepCompetitions';
-import { GLOBAL_JOBS_INTERNSHIPS_ADMISSIONS } from './globalJobsInternshipsAdmissions';
+import type { Opportunity } from '../types/database.ts';
+import { GLOBAL_SCHOLARSHIPS_AND_FELLOWSHIPS } from './globalScholarshipsAndFellowships.ts';
+import { GLOBAL_GRANTS_ENTREP_COMPETITIONS } from './globalGrantsEntrepCompetitions.ts';
+import { GLOBAL_JOBS_INTERNSHIPS_ADMISSIONS } from './globalJobsInternshipsAdmissions.ts';
 
 /**
  * Curated global opportunities verified for Ghanaian eligibility across:

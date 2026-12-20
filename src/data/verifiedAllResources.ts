@@ -1,6 +1,6 @@
-import { Resource } from '../types/database';
-import { VERIFIED_REAL_RESOURCES } from './verifiedResources';
-import { ALL_COURSES } from './courses/index';
+import type { Resource } from '../types/database.ts';
+import { VERIFIED_REAL_RESOURCES } from './verifiedResources.ts';
+import { ALL_COURSES } from './courses/index.ts';
 
 // Legacy ID canonical aliases mapping: maps historic or variant course IDs to canonical identifiers
 export const LEGACY_RESOURCE_ID_MAP: Record<string, string> = {

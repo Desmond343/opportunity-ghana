@@ -1,4 +1,4 @@
-import { Opportunity } from '../types/database';
+import type { Opportunity } from '../types/database.ts';
 
 const VERIFIED_AT = '2026-12-19T00:00:00.000Z';
 

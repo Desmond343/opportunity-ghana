@@ -1,4 +1,4 @@
-import { Resource } from '../../types/database';
+import type { Resource } from '../../types/database.ts';
 
 export const TECH_COURSES: Resource[] = [
   {
