@@ -1,4 +1,4 @@
-import { Opportunity, Resource, OpportunityCategory, ResourceCategory, ResourceType } from './database';
+import type { Opportunity, Resource, OpportunityCategory, ResourceCategory, ResourceType } from './database.ts';
 
 export interface QualityControlFlag {
   id: string;

@@ -871,10 +871,7 @@ app.delete('/api/saved/:opportunityId', async (req, res) => {
   return res.json({ success: true, removedId: opportunityId });
 });
 
-// Get opportunities
-app.get('/api/opportunities', async (req, res) => {
-  const includeUnpublished = req.query.includeUnpublished === 'true';
-
+async function loadOpportunities(includeUnpublished = false): Promise<any[]> {
   let firestoreItems: any[] = [];
   if (adminDb && isInitialized) {
     try {
@@ -930,7 +927,7 @@ app.get('/api/opportunities', async (req, res) => {
 
   let results = merged;
   if (!includeUnpublished) {
-    results = merged.filter((o: any) => 
+    results = merged.filter((o: any) =>
       (o.status === 'published' || o.status === 'closed') &&
       o.status !== 'pending' &&
       o.status !== 'rejected' &&
@@ -939,7 +936,28 @@ app.get('/api/opportunities', async (req, res) => {
     );
   }
 
+  return results;
+}
+
+// Get opportunities
+app.get('/api/opportunities', async (req, res) => {
+  const includeUnpublished = req.query.includeUnpublished === 'true';
+  const results = await loadOpportunities(includeUnpublished);
   res.json(results);
+});
+
+// Activepieces feed alias: published opportunities from the same sources and response format
+app.get('/api/activepieces/opportunities', async (_req, res) => {
+  try {
+    const results = await loadOpportunities(false);
+    res.json(results);
+  } catch (err: any) {
+    console.error('Error serving /api/activepieces/opportunities:', err);
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to load published opportunities.'
+    });
+  }
 });
 
 // Helper to extract clean image URL string primitive

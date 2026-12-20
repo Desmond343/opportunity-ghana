@@ -1,4 +1,4 @@
-import type { DiscoveredOpportunityCandidate } from '../types/scholarshipResearch';
+import type { DiscoveredOpportunityCandidate } from '../types/scholarshipResearch.ts';
 
 const NOW = '2026-12-01T00:00:00.000Z';
 

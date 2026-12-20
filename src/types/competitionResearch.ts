@@ -1,4 +1,4 @@
-import { Opportunity, VerificationStatus, OpportunityStatus } from './database';
+import type { Opportunity, VerificationStatus, OpportunityStatus } from './database.ts';
 
 export interface CompetitionResearchParams {
   categoryFocus?:

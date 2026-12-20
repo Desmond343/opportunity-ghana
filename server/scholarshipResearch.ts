@@ -5,8 +5,8 @@ import type {
   DiscoveredOpportunityCandidate,
   RecheckSummary,
   UniversalCategory
-} from '../src/types/scholarshipResearch';
-import type { Opportunity } from '../src/types/database';
+} from '../src/types/scholarshipResearch.ts';
+import type { Opportunity } from '../src/types/database.ts';
 
 import { VERIFIED_OFFICIAL_SCHOLARSHIP_PROVIDERS } from '../src/data/scholarshipProviders.ts';
 import { VERIFIED_UNIVERSAL_OPPORTUNITY_PROVIDERS } from '../src/data/universalOpportunityProviders.ts';

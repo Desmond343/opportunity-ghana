@@ -1,4 +1,4 @@
-import { Opportunity } from '../types/database';
+import type { Opportunity } from '../types/database.ts';
 
 const NOW = '2026-12-01T00:00:00.000Z';
 
