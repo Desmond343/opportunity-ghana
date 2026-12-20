@@ -11,4 +11,4 @@ service-account.json
 *serviceAccount*.json
 *credentials*.json
 .aistudio/
-data/
+/data/
