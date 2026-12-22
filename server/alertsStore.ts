@@ -21,6 +21,11 @@ export interface ServerAlertSubscriber {
   verificationSentAt?: string | null;
   verificationSendCount?: number;
   verificationWindowStartedAt?: string | null;
+  verificationEmailStatus?: 'accepted' | 'failed' | 'unconfigured' | null;
+  verificationEmailProvider?: string | null;
+  verificationEmailMessageId?: string | null;
+  verificationEmailAcceptedAt?: string | null;
+  verificationEmailError?: string | null;
   source: string;
   consentGiven: boolean;
   consentTimestamp: string | null;
@@ -43,14 +48,20 @@ export interface PersistenceResult {
   error?: string;
 }
 
+export type VerificationDeliveryStatus = 'accepted' | 'failed' | 'unconfigured';
+
 export class AlertHttpError extends Error {
   status: number;
   code: string;
+  retryAfterSeconds?: number;
 
-  constructor(status: number, message: string, code = 'alert_error') {
+  constructor(status: number, message: string, code = 'alert_error', retryAfterSeconds?: number) {
     super(message);
     this.status = status;
     this.code = code;
+    if (retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
   }
 }
 
@@ -64,7 +75,9 @@ export const VERIFICATION_RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 export const VERIFICATION_MAX_SENDS_PER_WINDOW = 5;
 
 export const VERIFICATION_MESSAGES = {
-  sent: 'A verification email has been sent. Please check your inbox to complete registration.',
+  sent: 'The verification email has been accepted for processing. Please check your inbox and spam folder to complete registration.',
+  sendFailed: 'Your email registration is saved as unverified, but the verification email could not be sent. Please try again.',
+  unconfigured: 'Your email registration is saved as unverified, but email verification delivery is not currently available. Please try again later.',
   verified: 'Your email address has been successfully verified.',
   expired: 'This verification link has expired. Request a new verification email.',
   alreadyVerified: 'This email address is already verified.',
@@ -163,9 +176,11 @@ export function buildCanonicalSubscriberId(email: string): string {
 export function resolveAppBaseUrl(reqHeaderHost?: string, reqProto?: string): string {
   const configured = (process.env.APP_URL || process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
   if (configured) return configured;
-  if (reqHeaderHost && !reqHeaderHost.includes('0.0.0.0')) {
-    const proto = reqProto || (reqHeaderHost.includes('localhost') || reqHeaderHost.startsWith('127.') ? 'http' : 'https');
-    return `${proto}://${reqHeaderHost}`;
+  const cleanHost = (reqHeaderHost || '').split(',')[0].trim();
+  const cleanProto = (reqProto || '').split(',')[0].trim();
+  if (cleanHost && !cleanHost.includes('0.0.0.0')) {
+    const proto = cleanProto || (cleanHost.includes('localhost') || cleanHost.startsWith('127.') ? 'http' : 'https');
+    return `${proto}://${cleanHost}`;
   }
   return 'https://www.opportunityghana.site';
 }
@@ -191,6 +206,8 @@ export function toPublicSubscriberView(sub: ServerAlertSubscriber): Omit<
   | 'verificationTokenHash'
   | 'verificationSendCount'
   | 'verificationWindowStartedAt'
+  | 'verificationEmailMessageId'
+  | 'verificationEmailError'
   | 'unsubscribeToken'
   | 'unsubscribeUrl'
 > {
@@ -198,6 +215,8 @@ export function toPublicSubscriberView(sub: ServerAlertSubscriber): Omit<
     verificationTokenHash: _hash,
     verificationSendCount: _count,
     verificationWindowStartedAt: _window,
+    verificationEmailMessageId: _msgId,
+    verificationEmailError: _emailErr,
     unsubscribeToken: _unsub,
     unsubscribeUrl: _unsubUrl,
     ...safe
@@ -218,12 +237,110 @@ export function toAdminSubscriberView(sub: ServerAlertSubscriber): Omit<
   return safe;
 }
 
+export interface EmailSendResult {
+  sent: boolean;
+  deliveryStatus: VerificationDeliveryStatus;
+  provider: string;
+  messageId?: string;
+  error?: string;
+}
+
+function getBrevoSenderConfig(): { apiKey: string; senderEmail: string; senderName: string } {
+  const apiKey = (process.env.BREVO_API_KEY || '').trim();
+  const senderEmail = (
+    process.env.BREVO_SENDER_EMAIL ||
+    process.env.RESEND_FROM_EMAIL ||
+    'alerts@opportunityghana.site'
+  ).trim();
+  const senderName = (process.env.BREVO_SENDER_NAME || 'Opportunity Ghana').trim();
+  return { apiKey, senderEmail, senderName };
+}
+
+function sanitizeProviderError(raw: string, fallback: string): string {
+  const clean = (raw || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!clean) return fallback;
+  return clean.slice(0, 240);
+}
+
+export async function sendTransactionalEmailViaBrevo(input: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  headers?: Record<string, string>;
+}): Promise<EmailSendResult> {
+  const { apiKey, senderEmail, senderName } = getBrevoSenderConfig();
+  if (!apiKey) {
+    return {
+      sent: false,
+      deliveryStatus: 'unconfigured',
+      provider: 'brevo',
+      error: 'BREVO_API_KEY is not configured in server environment variables.'
+    };
+  }
+
+  try {
+    const bodyPayload: Record<string, unknown> = {
+      sender: { name: senderName, email: senderEmail },
+      to: [{ email: input.to }],
+      subject: input.subject,
+      htmlContent: input.html,
+      ...(input.text ? { textContent: input.text } : {}),
+      ...(input.headers && Object.keys(input.headers).length > 0 ? { headers: input.headers } : {})
+    };
+
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const data: any = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const providerMsg = data?.message || data?.code || '';
+      const error = sanitizeProviderError(
+        providerMsg ? `Brevo HTTP ${resp.status}: ${providerMsg}` : '',
+        `Brevo rejected email request (HTTP ${resp.status}).`
+      );
+      return { sent: false, deliveryStatus: 'failed', provider: 'brevo', error };
+    }
+
+    const messageId = typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined;
+    if (!messageId) {
+      return {
+        sent: false,
+        deliveryStatus: 'failed',
+        provider: 'brevo',
+        error: `Brevo returned HTTP ${resp.status} without a messageId confirmation.`
+      };
+    }
+
+    return {
+      sent: true,
+      deliveryStatus: 'accepted',
+      provider: 'brevo',
+      messageId
+    };
+  } catch (err: any) {
+    const errMsg =
+      err?.name === 'AbortError' || err?.name === 'TimeoutError'
+        ? 'Brevo API request timed out.'
+        : sanitizeProviderError(err?.message || '', 'Failed to reach Brevo API.');
+    return { sent: false, deliveryStatus: 'failed', provider: 'brevo', error: errMsg };
+  }
+}
+
 export async function sendVerificationEmail(
   toEmail: string,
   rawToken: string,
   expiresAt: string,
   options: { baseUrl?: string; verificationTransport?: (payload: VerificationEmailPayload) => Promise<void> } = {}
-): Promise<{ sent: boolean; provider: string; error?: string }> {
+): Promise<EmailSendResult> {
   const baseUrl = (options.baseUrl || resolveAppBaseUrl()).replace(/\/+$/, '');
   const verificationUrl = buildVerificationUrl(baseUrl, rawToken);
   const safeUrl = escapeHtml(verificationUrl);
@@ -249,38 +366,79 @@ export async function sendVerificationEmail(
   };
 
   if (options.verificationTransport) {
-    await options.verificationTransport(payload);
-    return { sent: true, provider: 'custom-transport' };
+    try {
+      await options.verificationTransport(payload);
+      return { sent: true, deliveryStatus: 'accepted', provider: 'custom-transport' };
+    } catch (err: any) {
+      return {
+        sent: false,
+        deliveryStatus: 'failed',
+        provider: 'custom-transport',
+        error: sanitizeProviderError(err?.message || '', 'Custom verification transport failed.')
+      };
+    }
   }
 
+  // Primary: Brevo Transactional Email API when BREVO_API_KEY is configured
+  if ((process.env.BREVO_API_KEY || '').trim()) {
+    return sendTransactionalEmailViaBrevo({
+      to: toEmail,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text
+    });
+  }
+
+  // Fallback: existing Resend integration when RESEND_API_KEY is configured
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
   if (resendApiKey) {
-    const fromEmail = (process.env.RESEND_FROM_EMAIL || 'alerts@opportunityghana.site').trim();
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: `Opportunity Ghana <${fromEmail}>`,
-        to: [toEmail],
-        subject: payload.subject,
-        html: payload.html,
-        text: payload.text
-      }),
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!resp.ok) {
-      return { sent: false, provider: 'resend', error: `Resend returned HTTP ${resp.status}` };
+    try {
+      const fromEmail = (process.env.RESEND_FROM_EMAIL || 'alerts@opportunityghana.site').trim();
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: `Opportunity Ghana <${fromEmail}>`,
+          to: [toEmail],
+          subject: payload.subject,
+          html: payload.html,
+          text: payload.text
+        }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const data: any = await resp.json().catch(() => null);
+      if (!resp.ok) {
+        const providerMsg = data?.message || data?.error || '';
+        return {
+          sent: false,
+          deliveryStatus: 'failed',
+          provider: 'resend',
+          error: sanitizeProviderError(
+            providerMsg ? `Resend HTTP ${resp.status}: ${providerMsg}` : '',
+            `Resend returned HTTP ${resp.status}`
+          )
+        };
+      }
+      const messageId = typeof data?.id === 'string' && data.id.trim() ? data.id.trim() : undefined;
+      return { sent: true, deliveryStatus: 'accepted', provider: 'resend', messageId };
+    } catch (err: any) {
+      return {
+        sent: false,
+        deliveryStatus: 'failed',
+        provider: 'resend',
+        error: sanitizeProviderError(err?.message || '', 'Failed to reach Resend API.')
+      };
     }
-    return { sent: true, provider: 'resend' };
   }
 
   return {
     sent: false,
+    deliveryStatus: 'unconfigured',
     provider: 'unconfigured',
-    error: 'RESEND_API_KEY is not configured in server environment variables.'
+    error: 'No email delivery provider is configured (missing BREVO_API_KEY or RESEND_API_KEY).'
   };
 }
 
@@ -401,6 +559,11 @@ export function sanitizeSubscriberForPersistence(raw: any, baseUrl = 'https://ww
     ...(raw.verificationSentAt !== undefined ? { verificationSentAt: raw.verificationSentAt } : {}),
     ...(typeof raw.verificationSendCount === 'number' ? { verificationSendCount: raw.verificationSendCount } : {}),
     ...(raw.verificationWindowStartedAt !== undefined ? { verificationWindowStartedAt: raw.verificationWindowStartedAt } : {}),
+    ...(raw.verificationEmailStatus !== undefined ? { verificationEmailStatus: raw.verificationEmailStatus } : {}),
+    ...(raw.verificationEmailProvider !== undefined ? { verificationEmailProvider: raw.verificationEmailProvider } : {}),
+    ...(raw.verificationEmailMessageId !== undefined ? { verificationEmailMessageId: raw.verificationEmailMessageId } : {}),
+    ...(raw.verificationEmailAcceptedAt !== undefined ? { verificationEmailAcceptedAt: raw.verificationEmailAcceptedAt } : {}),
+    ...(raw.verificationEmailError !== undefined ? { verificationEmailError: raw.verificationEmailError } : {}),
     source: typeof raw.source === 'string' && raw.source.trim() ? raw.source.trim().slice(0, 120) : 'Email Alerts Page',
     consentGiven: raw.consentGiven !== undefined ? Boolean(raw.consentGiven) : true,
     consentTimestamp: raw.consentTimestamp !== undefined ? raw.consentTimestamp : (raw.createdAt || now),
@@ -944,7 +1107,16 @@ export class AlertsStore {
   } {
     const prevSentMs = existing?.verificationSentAt ? new Date(existing.verificationSentAt).getTime() : 0;
     if (prevSentMs && nowMs - prevSentMs < VERIFICATION_RESEND_COOLDOWN_MS) {
-      throw new AlertHttpError(429, VERIFICATION_MESSAGES.rateLimited, 'rate_limited');
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((VERIFICATION_RESEND_COOLDOWN_MS - (nowMs - prevSentMs)) / 1000)
+      );
+      throw new AlertHttpError(
+        429,
+        `Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} before requesting another verification email.`,
+        'rate_limited',
+        retryAfterSeconds
+      );
     }
 
     const windowStartMs = existing?.verificationWindowStartedAt
@@ -954,7 +1126,17 @@ export class AlertsStore {
     const currentCount = withinWindow ? existing?.verificationSendCount || 0 : 0;
 
     if (currentCount >= VERIFICATION_MAX_SENDS_PER_WINDOW) {
-      throw new AlertHttpError(429, VERIFICATION_MESSAGES.rateLimited, 'rate_limited');
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((VERIFICATION_RATE_WINDOW_MS - (nowMs - windowStartMs)) / 1000)
+      );
+      const minsLeft = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+      throw new AlertHttpError(
+        429,
+        `Too many verification emails requested. Please wait ${minsLeft} minute${minsLeft === 1 ? '' : 's'} before trying again.`,
+        'rate_limited',
+        retryAfterSeconds
+      );
     }
 
     return {
@@ -1022,6 +1204,10 @@ export class AlertsStore {
     alreadyVerified: boolean;
     verificationRequired: boolean;
     emailSent: boolean;
+    deliveryStatus?: VerificationDeliveryStatus;
+    emailProvider?: string;
+    emailError?: string;
+    retryAfterSeconds?: number;
     reactivated: boolean;
     isNew: boolean;
     preferencesOnly: boolean;
@@ -1092,6 +1278,7 @@ export class AlertsStore {
     let stayedUnsubscribed = false;
     let rawVerificationToken: string | null = null;
     let verificationExpiresAt: string | null = null;
+    let pendingRateState: { sendCount: number; windowStartedAt: string } | null = null;
 
     if (existing) {
       const wasActive = isSubscriberActive(existing);
@@ -1140,11 +1327,12 @@ export class AlertsStore {
         };
       } else {
         // Pending verification OR unsubscribed user requesting to subscribe -> require fresh email verification!
-        const rateState = this.checkAndBumpVerificationRateLimit(existing, nowMs);
+        pendingRateState = this.checkAndBumpVerificationRateLimit(existing, nowMs);
         rawVerificationToken = generateVerificationToken();
         verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
         verificationRequired = true;
 
+        // Preserve previous verificationSentAt / verificationSendCount until the provider actually accepts the email
         subscriberRecord = {
           ...existing,
           email: normalized,
@@ -1162,9 +1350,9 @@ export class AlertsStore {
           emailVerifiedAt: null,
           verificationTokenHash: hashVerificationToken(rawVerificationToken),
           verificationTokenExpiresAt: verificationExpiresAt,
-          verificationSentAt: now,
-          verificationSendCount: rateState.sendCount,
-          verificationWindowStartedAt: rateState.windowStartedAt,
+          verificationSentAt: existing.verificationSentAt || null,
+          verificationSendCount: existing.verificationSendCount || 0,
+          verificationWindowStartedAt: existing.verificationWindowStartedAt || null,
           consentGiven: true,
           consentTimestamp: now,
           unsubscribeToken: token,
@@ -1178,6 +1366,7 @@ export class AlertsStore {
       rawVerificationToken = generateVerificationToken();
       verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
       verificationRequired = true;
+      pendingRateState = { sendCount: 1, windowStartedAt: now };
 
       subscriberRecord = {
         id: buildCanonicalSubscriberId(normalized),
@@ -1194,9 +1383,9 @@ export class AlertsStore {
         emailVerifiedAt: null,
         verificationTokenHash: hashVerificationToken(rawVerificationToken),
         verificationTokenExpiresAt: verificationExpiresAt,
-        verificationSentAt: now,
-        verificationSendCount: 1,
-        verificationWindowStartedAt: now,
+        verificationSentAt: null,
+        verificationSendCount: 0,
+        verificationWindowStartedAt: null,
         source: finalSource,
         consentGiven: true,
         consentTimestamp: now,
@@ -1226,16 +1415,61 @@ export class AlertsStore {
       ...(fsWrite.error ? { error: fsWrite.error } : {})
     };
 
+    let finalSubscriber = sanitized;
     let emailSent = false;
+    let deliveryStatus: VerificationDeliveryStatus | undefined;
+    let emailProvider: string | undefined;
+    let emailError: string | undefined;
+    let retryAfterSeconds: number | undefined;
+
     if (verificationRequired && rawVerificationToken && verificationExpiresAt && persistence.durable) {
       const sendRes = await sendVerificationEmail(sanitized.email, rawVerificationToken, verificationExpiresAt, {
         baseUrl,
         verificationTransport
       });
       emailSent = sendRes.sent;
-      if (!sendRes.sent) {
-        console.warn('[AlertsStore] Verification email not delivered:', sendRes.error || sendRes.provider);
+      deliveryStatus = sendRes.deliveryStatus;
+      emailProvider = sendRes.provider;
+      emailError = sendRes.error;
+
+      if (sendRes.sent) {
+        retryAfterSeconds = Math.ceil(VERIFICATION_RESEND_COOLDOWN_MS / 1000);
+        finalSubscriber = sanitizeSubscriberForPersistence(
+          {
+            ...sanitized,
+            verificationSentAt: now,
+            verificationSendCount: pendingRateState?.sendCount ?? 1,
+            verificationWindowStartedAt: pendingRateState?.windowStartedAt ?? now,
+            verificationEmailStatus: 'accepted',
+            verificationEmailProvider: sendRes.provider,
+            verificationEmailMessageId: sendRes.messageId || null,
+            verificationEmailAcceptedAt: now,
+            verificationEmailError: null,
+            updatedAt: now
+          },
+          baseUrl
+        );
+      } else {
+        console.warn('[AlertsStore] Verification email not accepted:', sendRes.error || sendRes.provider);
+        // Do NOT bump verificationSentAt / verificationSendCount on failed send so user is never locked out by cooldown
+        finalSubscriber = sanitizeSubscriberForPersistence(
+          {
+            ...sanitized,
+            verificationEmailStatus: sendRes.deliveryStatus,
+            verificationEmailProvider: sendRes.provider,
+            verificationEmailError: sendRes.error || 'Email delivery failed.',
+            updatedAt: now
+          },
+          baseUrl
+        );
       }
+
+      const postWrite = await this.writeToFirestore(finalSubscriber, authToken);
+      this.subscribersByEmail.set(finalSubscriber.email, finalSubscriber);
+      const postLocal = this.persistToDisk();
+      persistence.firestoreSynced = persistence.firestoreSynced || postWrite.ok;
+      persistence.localSynced = postLocal;
+      persistence.durable = persistence.firestoreSynced || postLocal;
     }
 
     let message: string = VERIFICATION_MESSAGES.sent;
@@ -1246,14 +1480,23 @@ export class AlertsStore {
         mode === 'preferences_only'
           ? 'Your alert preferences have been successfully updated. You are already an active subscriber.'
           : VERIFICATION_MESSAGES.alreadyVerified;
+    } else if (verificationRequired && !emailSent) {
+      message =
+        deliveryStatus === 'unconfigured'
+          ? VERIFICATION_MESSAGES.unconfigured
+          : VERIFICATION_MESSAGES.sendFailed;
     }
 
     return {
-      subscriber: sanitized,
+      subscriber: finalSubscriber,
       alreadySubscribed,
       alreadyVerified,
       verificationRequired,
       emailSent,
+      ...(deliveryStatus ? { deliveryStatus } : {}),
+      ...(emailProvider ? { emailProvider } : {}),
+      ...(emailError ? { emailError } : {}),
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       reactivated: wasReactivated,
       isNew: !existing,
       preferencesOnly: stayedUnsubscribed,
@@ -1342,6 +1585,11 @@ export class AlertsStore {
   ): Promise<{
     sent: boolean;
     alreadyVerified: boolean;
+    matchedSubscriber: boolean;
+    deliveryStatus?: VerificationDeliveryStatus;
+    emailProvider?: string;
+    emailError?: string;
+    retryAfterSeconds?: number;
     subscriber?: ServerAlertSubscriber;
     message: string;
     persistence?: PersistenceResult;
@@ -1355,11 +1603,22 @@ export class AlertsStore {
     const existing = await this.findByEmail(normalized, authToken, baseUrl);
     if (!existing) {
       // Do not reveal whether an email address is registered
-      return { sent: false, alreadyVerified: false, message: VERIFICATION_MESSAGES.sent };
+      return {
+        sent: false,
+        alreadyVerified: false,
+        matchedSubscriber: false,
+        message: 'If this email address is pending verification, a verification email will be accepted for processing.'
+      };
     }
 
     if (isSubscriberActive(existing) && isSubscriberVerified(existing)) {
-      return { sent: false, alreadyVerified: true, subscriber: existing, message: VERIFICATION_MESSAGES.alreadyVerified };
+      return {
+        sent: false,
+        alreadyVerified: true,
+        matchedSubscriber: true,
+        subscriber: existing,
+        message: VERIFICATION_MESSAGES.alreadyVerified
+      };
     }
 
     const nowMs = Date.now();
@@ -1368,7 +1627,8 @@ export class AlertsStore {
     const rawVerificationToken = generateVerificationToken();
     const verificationExpiresAt = new Date(nowMs + VERIFICATION_TOKEN_TTL_MS).toISOString();
 
-    const updated = sanitizeSubscriberForPersistence(
+    // Persist the rotated token BEFORE sending, without advancing cooldown/send counters yet
+    const prepared = sanitizeSubscriberForPersistence(
       {
         ...existing,
         status: 'pending_verification',
@@ -1377,17 +1637,17 @@ export class AlertsStore {
         emailVerifiedAt: null,
         verificationTokenHash: hashVerificationToken(rawVerificationToken),
         verificationTokenExpiresAt: verificationExpiresAt,
-        verificationSentAt: now,
-        verificationSendCount: rateState.sendCount,
-        verificationWindowStartedAt: rateState.windowStartedAt,
+        verificationSentAt: existing.verificationSentAt || null,
+        verificationSendCount: existing.verificationSendCount || 0,
+        verificationWindowStartedAt: existing.verificationWindowStartedAt || null,
         unsubscribedAt: null,
         updatedAt: now
       },
       baseUrl
     );
 
-    const fsWrite = await this.writeToFirestore(updated, authToken);
-    this.subscribersByEmail.set(updated.email, updated);
+    const fsWrite = await this.writeToFirestore(prepared, authToken);
+    this.subscribersByEmail.set(prepared.email, prepared);
     const localSynced = this.persistToDisk();
 
     const persistence: PersistenceResult = {
@@ -1406,19 +1666,69 @@ export class AlertsStore {
       );
     }
 
-    const sendRes = await sendVerificationEmail(updated.email, rawVerificationToken, verificationExpiresAt, {
+    const sendRes = await sendVerificationEmail(prepared.email, rawVerificationToken, verificationExpiresAt, {
       baseUrl,
       verificationTransport
     });
-    if (!sendRes.sent) {
-      console.warn('[AlertsStore] Resend verification email not delivered:', sendRes.error || sendRes.provider);
+
+    let finalSubscriber: ServerAlertSubscriber;
+    let retryAfterSeconds: number | undefined;
+    let message: string;
+
+    if (sendRes.sent) {
+      retryAfterSeconds = Math.ceil(VERIFICATION_RESEND_COOLDOWN_MS / 1000);
+      message = VERIFICATION_MESSAGES.sent;
+      finalSubscriber = sanitizeSubscriberForPersistence(
+        {
+          ...prepared,
+          verificationSentAt: now,
+          verificationSendCount: rateState.sendCount,
+          verificationWindowStartedAt: rateState.windowStartedAt,
+          verificationEmailStatus: 'accepted',
+          verificationEmailProvider: sendRes.provider,
+          verificationEmailMessageId: sendRes.messageId || null,
+          verificationEmailAcceptedAt: now,
+          verificationEmailError: null,
+          updatedAt: now
+        },
+        baseUrl
+      );
+    } else {
+      console.warn('[AlertsStore] Resend verification email not accepted:', sendRes.error || sendRes.provider);
+      message =
+        sendRes.deliveryStatus === 'unconfigured'
+          ? VERIFICATION_MESSAGES.unconfigured
+          : VERIFICATION_MESSAGES.sendFailed;
+      // Leave verificationSentAt / verificationSendCount unchanged so failed sends never trigger a cooldown lockout
+      finalSubscriber = sanitizeSubscriberForPersistence(
+        {
+          ...prepared,
+          verificationEmailStatus: sendRes.deliveryStatus,
+          verificationEmailProvider: sendRes.provider,
+          verificationEmailError: sendRes.error || 'Email delivery failed.',
+          updatedAt: now
+        },
+        baseUrl
+      );
     }
+
+    const postWrite = await this.writeToFirestore(finalSubscriber, authToken);
+    this.subscribersByEmail.set(finalSubscriber.email, finalSubscriber);
+    const postLocal = this.persistToDisk();
+    persistence.firestoreSynced = persistence.firestoreSynced || postWrite.ok;
+    persistence.localSynced = postLocal;
+    persistence.durable = persistence.firestoreSynced || postLocal;
 
     return {
       sent: sendRes.sent,
       alreadyVerified: false,
-      subscriber: updated,
-      message: VERIFICATION_MESSAGES.sent,
+      matchedSubscriber: true,
+      deliveryStatus: sendRes.deliveryStatus,
+      emailProvider: sendRes.provider,
+      ...(sendRes.error ? { emailError: sendRes.error } : {}),
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      subscriber: finalSubscriber,
+      message,
       persistence
     };
   }
@@ -1684,6 +1994,7 @@ export class AlertsStore {
       error?: string;
     }> = [];
 
+    const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
     const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
     const webhookUrl = (process.env.ALERT_DISPATCH_WEBHOOK_URL || '').trim();
 
@@ -1763,6 +2074,30 @@ export class AlertsStore {
           });
           if (!resp.ok) {
             throw new Error(`Webhook returned HTTP ${resp.status}`);
+          }
+          deliveryStatus = 'sent';
+        } else if (brevoApiKey) {
+          const listHtml = selectedOpps
+            .map(
+              (o) =>
+                `<li><strong>${escapeHtml(o.title || '')}</strong> (${escapeHtml(o.category || 'Opportunity')}) — Deadline: ${escapeHtml(o.deadline || 'Open')} — <a href="${escapeHtml(`${baseUrl}/opportunities/${o.slug || o.id}`)}">View Details</a></li>`
+            )
+            .join('');
+          const listText = selectedOpps
+            .map(
+              (o) =>
+                `- ${o.title} (${o.category || 'Opportunity'}) — Deadline: ${o.deadline || 'Open'} — ${baseUrl}/opportunities/${o.slug || o.id}`
+            )
+            .join('\n');
+          const brevoRes = await sendTransactionalEmailViaBrevo({
+            to: sub.email,
+            subject: emailPayload.subject,
+            headers,
+            html: `<p>Here are your latest verified opportunities from Opportunity Ghana:</p><ul>${listHtml}</ul><p><a href="${escapeHtml(preferencesUrl)}">Manage alert preferences</a> | <a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe in one click</a></p>`,
+            text: `Here are your latest verified opportunities from Opportunity Ghana:\n\n${listText}\n\nManage preferences: ${preferencesUrl}\nUnsubscribe: ${unsubscribeUrl}`
+          });
+          if (!brevoRes.sent) {
+            throw new Error(brevoRes.error || 'Brevo delivery failed');
           }
           deliveryStatus = 'sent';
         } else if (resendApiKey) {

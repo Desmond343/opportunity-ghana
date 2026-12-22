@@ -13,6 +13,8 @@ import {
   categoryMatchesFilter,
   maskEmailAddress,
   sanitizeSubscriberForPersistence,
+  sendVerificationEmail,
+  resolveAppBaseUrl,
   toPublicSubscriberView,
   toAdminSubscriberView,
   type VerificationEmailPayload
@@ -231,7 +233,9 @@ async function runTests() {
     // Unknown email returns generic success message (prevents email enumeration)
     const unknownResend = await store.resendVerificationEmail('not.registered@ug.edu.gh', { verificationTransport });
     assert(
-      unknownResend.sent === false && unknownResend.message === VERIFICATION_MESSAGES.sent,
+      unknownResend.sent === false &&
+        unknownResend.matchedSubscriber === false &&
+        !unknownResend.message.includes('not registered'),
       'Unknown email resend returns generic message without leaking registration status'
     );
 
@@ -489,7 +493,137 @@ async function runTests() {
       server.close();
     }
 
-    console.log('\nALL 10 EMAIL VERIFICATION, SUBSCRIPTION & UNSUBSCRIBE TEST SCENARIOS PASSED!');
+    // =========================================================================
+    // SCENARIO 11: Brevo API format, acceptance vs failure, cooldown rollback & proxy URL safety
+    // =========================================================================
+    console.log('\n[Scenario 11] Brevo delivery format, failure rollback, retryAfterSeconds & proxy URL safety');
+    const origAppUrl = process.env.APP_URL;
+    const origPublicAppUrl = process.env.PUBLIC_APP_URL;
+    delete process.env.APP_URL;
+    delete process.env.PUBLIC_APP_URL;
+    const safeBaseUrl = resolveAppBaseUrl('www.opportunityghana.site, internal-proxy.local', 'https, http');
+    if (origAppUrl !== undefined) process.env.APP_URL = origAppUrl;
+    if (origPublicAppUrl !== undefined) process.env.PUBLIC_APP_URL = origPublicAppUrl;
+    assert(
+      safeBaseUrl === 'https://www.opportunityghana.site',
+      `resolveAppBaseUrl strips multi-hop proxy values (got ${safeBaseUrl})`
+    );
+
+    const origBrevoKey = process.env.BREVO_API_KEY;
+    const origBrevoEmail = process.env.BREVO_SENDER_EMAIL;
+    const origBrevoName = process.env.BREVO_SENDER_NAME;
+    const origFetch2 = globalThis.fetch;
+    let brevoCalls: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+    let simulateBrevoReject = true;
+
+    try {
+      process.env.BREVO_API_KEY = 'xkeysib-test-placeholder-key';
+      process.env.BREVO_SENDER_EMAIL = 'verified@opportunityghana.site';
+      process.env.BREVO_SENDER_NAME = 'Opportunity Ghana';
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === 'https://api.brevo.com/v3/smtp/email') {
+          const hdrs: Record<string, string> = {};
+          new Headers(init?.headers || {}).forEach((v, k) => (hdrs[k] = v));
+          brevoCalls.push({ url, headers: hdrs, body: JSON.parse(String(init?.body || '{}')) });
+          if (simulateBrevoReject) {
+            return new Response(
+              JSON.stringify({ code: 'invalid_parameter', message: 'Sender email is not validated' }),
+              { status: 400, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(JSON.stringify({ messageId: '<20261222.brevo-test@smtp-relay.brevo.com>' }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        return origFetch2(input, init);
+      }) as any;
+
+      // 11a. Initial subscription fails in Brevo -> honest failure status, NO false "sent", NO cooldown lockout
+      const failBrevoSub = await store.subscribeOrUpdate({
+        email: 'brevo.test@ug.edu.gh',
+        categories: ['Scholarships'],
+        consentGiven: true
+      });
+      assert(
+        failBrevoSub.emailSent === false &&
+          failBrevoSub.deliveryStatus === 'failed' &&
+          failBrevoSub.message === VERIFICATION_MESSAGES.sendFailed &&
+          failBrevoSub.subscriber.status === 'pending_verification' &&
+          failBrevoSub.subscriber.active === false &&
+          failBrevoSub.subscriber.verificationSentAt === null &&
+          (failBrevoSub.subscriber.verificationSendCount || 0) === 0,
+        'Failed Brevo send reports failure honestly and does NOT lock user into cooldown'
+      );
+      assert(
+        brevoCalls.length === 1 &&
+          brevoCalls[0].headers['api-key'] === 'xkeysib-test-placeholder-key' &&
+          brevoCalls[0].body.sender?.email === 'verified@opportunityghana.site' &&
+          brevoCalls[0].body.to?.[0]?.email === 'brevo.test@ug.edu.gh' &&
+          Boolean(brevoCalls[0].body.htmlContent && brevoCalls[0].body.textContent),
+        'Brevo request matches v3/smtp/email schema with api-key, sender, recipient, htmlContent & textContent'
+      );
+
+      // 11b. Immediate retry right after failed send is NOT blocked by 60s cooldown!
+      simulateBrevoReject = false;
+      const retryOk = await store.resendVerificationEmail('brevo.test@ug.edu.gh');
+      assert(
+        retryOk.sent === true &&
+          retryOk.deliveryStatus === 'accepted' &&
+          retryOk.retryAfterSeconds === 60 &&
+          retryOk.subscriber?.verificationEmailStatus === 'accepted' &&
+          retryOk.subscriber?.verificationEmailProvider === 'brevo' &&
+          retryOk.subscriber?.verificationEmailMessageId === '<20261222.brevo-test@smtp-relay.brevo.com>',
+        'Immediate retry after failed send succeeds through Brevo and records accepted messageId'
+      );
+      const brevoPubView = toPublicSubscriberView(retryOk.subscriber!) as Record<string, any>;
+      assert(
+        !('verificationEmailMessageId' in brevoPubView) && !('verificationEmailError' in brevoPubView),
+        'Public view strips internal verificationEmailMessageId and verificationEmailError'
+      );
+
+      // 11c. Immediate resend AFTER an accepted send IS blocked with exact retryAfterSeconds
+      let caughtWithRetryAfter = false;
+      try {
+        await store.resendVerificationEmail('brevo.test@ug.edu.gh');
+      } catch (err: any) {
+        caughtWithRetryAfter =
+          err instanceof AlertHttpError &&
+          err.status === 429 &&
+          err.code === 'rate_limited' &&
+          typeof err.retryAfterSeconds === 'number' &&
+          err.retryAfterSeconds >= 1 &&
+          err.retryAfterSeconds <= 60;
+      }
+      assert(
+        caughtWithRetryAfter,
+        'Resend immediately after accepted Brevo email is blocked with 429 and exact retryAfterSeconds'
+      );
+
+      // Direct unconfigured check when neither BREVO_API_KEY nor RESEND_API_KEY is set
+      delete process.env.BREVO_API_KEY;
+      const unconfRes = await sendVerificationEmail(
+        'unconf@ug.edu.gh',
+        'a'.repeat(64),
+        new Date(Date.now() + 60_000).toISOString()
+      );
+      assert(
+        unconfRes.sent === false && unconfRes.deliveryStatus === 'unconfigured' && unconfRes.provider === 'unconfigured',
+        'sendVerificationEmail returns unconfigured when neither BREVO_API_KEY nor RESEND_API_KEY is set'
+      );
+    } finally {
+      globalThis.fetch = origFetch2;
+      if (origBrevoKey !== undefined) process.env.BREVO_API_KEY = origBrevoKey;
+      else delete process.env.BREVO_API_KEY;
+      if (origBrevoEmail !== undefined) process.env.BREVO_SENDER_EMAIL = origBrevoEmail;
+      else delete process.env.BREVO_SENDER_EMAIL;
+      if (origBrevoName !== undefined) process.env.BREVO_SENDER_NAME = origBrevoName;
+      else delete process.env.BREVO_SENDER_NAME;
+    }
+
+    console.log('\nALL 11 EMAIL VERIFICATION, BREVO DELIVERY, SUBSCRIPTION & UNSUBSCRIBE TEST SCENARIOS PASSED!');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

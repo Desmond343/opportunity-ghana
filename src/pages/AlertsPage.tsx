@@ -31,7 +31,10 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
   const [errorMessage, setErrorMessage] = useState('');
   const [verificationPending, setVerificationPending] = useState(false);
   const [verificationExpired, setVerificationExpired] = useState(false);
+  const [verificationSendFailed, setVerificationSendFailed] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0);
+  const [errorHeading, setErrorHeading] = useState('Unable to process');
   const [successHeading, setSuccessHeading] = useState('Preferences Saved Successfully');
 
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,6 +50,14 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (resendCooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldownSeconds]);
 
   // Prefill email if logged in and not in token mode
   useEffect(() => {
@@ -187,27 +198,71 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
     const cleanEmail = email.trim().toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!cleanEmail || !emailRegex.test(cleanEmail)) {
-      setErrorMessage('Please enter your email address in the form below to request a new verification email.');
+      setErrorHeading('Invalid Email Address');
+      setErrorMessage('Please enter a valid email address in the form below to request a new verification email.');
       return;
     }
-    if (resendingVerification) return;
+    if (resendingVerification || resendCooldownSeconds > 0) return;
     setResendingVerification(true);
     setErrorMessage('');
+    setErrorHeading('Unable to process');
     try {
       const res = await AlertSubscriptionsService.resendVerification(cleanEmail);
       if (res.alreadyVerified) {
         setVerificationPending(false);
         setVerificationExpired(false);
+        setVerificationSendFailed(false);
+        setResendCooldownSeconds(0);
         setSaved(true);
         setSuccessHeading('Already Verified');
         setFeedbackMessage(res.message || 'This email address is already verified.');
-      } else {
+      } else if (res.sent) {
         setVerificationPending(true);
         setVerificationExpired(false);
-        setInfoMessage(res.message || 'A verification email has been sent. Please check your inbox to complete registration.');
+        setVerificationSendFailed(false);
+        setInfoMessage(
+          res.message ||
+            'The verification email has been accepted for processing. Please check your inbox and spam folder to complete registration.'
+        );
+        if (typeof res.retryAfterSeconds === 'number' && res.retryAfterSeconds > 0) {
+          setResendCooldownSeconds(Math.ceil(res.retryAfterSeconds));
+        }
+      } else {
+        // Non-enumerating response for unknown email addresses
+        setVerificationPending(true);
+        setVerificationExpired(false);
+        setVerificationSendFailed(false);
+        setInfoMessage(
+          res.message ||
+            'If this email address is pending verification, a verification email will be accepted for processing.'
+        );
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to resend verification email. Please try again.');
+      if (err?.code === 'rate_limited' || err?.status === 429) {
+        const waitSec =
+          typeof err?.retryAfterSeconds === 'number' && err.retryAfterSeconds > 0
+            ? Math.ceil(err.retryAfterSeconds)
+            : 0;
+        if (waitSec > 0) setResendCooldownSeconds(waitSec);
+        setErrorHeading('Please Wait');
+        setErrorMessage(
+          err?.message ||
+            (waitSec > 0
+              ? `Please wait ${waitSec} second${waitSec === 1 ? '' : 's'} before requesting another verification email.`
+              : 'Please wait a moment before requesting another verification email.')
+        );
+      } else if (err?.code === 'email_send_failed' || err?.code === 'email_service_unconfigured') {
+        setVerificationPending(false);
+        setVerificationSendFailed(true);
+        setErrorHeading('Verification Email Not Sent');
+        setErrorMessage(
+          err?.message ||
+            'Your email registration is saved as unverified, but the verification email could not be sent. Please try again.'
+        );
+      } else {
+        setErrorHeading(err?.code === 'invalid_email' ? 'Invalid Email Address' : 'Unable to process');
+        setErrorMessage(err?.message || 'Failed to resend verification email. Please try again.');
+      }
     } finally {
       setResendingVerification(false);
     }
@@ -360,6 +415,7 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
     }
 
     setSubmitting(true);
+    setErrorHeading('Unable to process');
     try {
       const res = await AlertSubscriptionsService.subscribe({
         email: cleanEmail,
@@ -372,12 +428,32 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
       });
       setVerificationExpired(false);
       if (res.verificationRequired) {
-        setVerificationPending(true);
         setSaved(false);
         setUnsubscribedStatus(false);
-        setInfoMessage(res.message || 'A verification email has been sent. Please check your inbox to complete registration.');
+        if (res.emailSent) {
+          setVerificationPending(true);
+          setVerificationSendFailed(false);
+          setInfoMessage(
+            res.message ||
+              'The verification email has been accepted for processing. Please check your inbox and spam folder to complete registration.'
+          );
+          if (typeof res.retryAfterSeconds === 'number' && res.retryAfterSeconds > 0) {
+            setResendCooldownSeconds(Math.ceil(res.retryAfterSeconds));
+          }
+        } else {
+          // Email was NOT accepted by the provider — never show a fake "email sent" banner
+          setVerificationPending(false);
+          setVerificationSendFailed(true);
+          setInfoMessage('');
+          setErrorHeading('Verification Email Not Sent');
+          setErrorMessage(
+            res.message ||
+              'Your email registration is saved as unverified, but the verification email could not be sent. Please try again.'
+          );
+        }
       } else if (res.alreadyVerified) {
         setVerificationPending(false);
+        setVerificationSendFailed(false);
         setSaved(true);
         setSuccessHeading('Already Verified');
         setFeedbackMessage(res.message || 'This email address is already verified.');
@@ -385,6 +461,7 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
         scheduleBannerReset();
       } else {
         setVerificationPending(false);
+        setVerificationSendFailed(false);
         setSuccessHeading('Preferences Saved Successfully');
         setFeedbackMessage(res.message || 'Your email alert preferences have been successfully updated.');
         setSaved(true);
@@ -392,6 +469,18 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
         scheduleBannerReset();
       }
     } catch (err: any) {
+      if (err?.code === 'rate_limited' || err?.status === 429) {
+        const waitSec =
+          typeof err?.retryAfterSeconds === 'number' && err.retryAfterSeconds > 0
+            ? Math.ceil(err.retryAfterSeconds)
+            : 0;
+        if (waitSec > 0) setResendCooldownSeconds(waitSec);
+        setErrorHeading('Please Wait');
+      } else if (err?.code === 'invalid_email') {
+        setErrorHeading('Invalid Email Address');
+      } else {
+        setErrorHeading('Unable to process');
+      }
       setErrorMessage(err?.message || 'Failed to update alert preferences. Please try again.');
     } finally {
       setSubmitting(false);
@@ -424,17 +513,21 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
           <Info className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="font-bold">
-              {verificationPending ? 'Email Verification Required' : 'Action Confirmation Required'}
+              {verificationPending ? 'Verification Email Accepted' : 'Action Confirmation Required'}
             </p>
             <p className="text-xs text-sky-800 dark:text-sky-300 mt-0.5">{infoMessage}</p>
             {verificationPending && (
               <button
                 type="button"
-                disabled={resendingVerification}
+                disabled={resendingVerification || resendCooldownSeconds > 0}
                 onClick={handleResendVerification}
-                className="mt-2 text-xs font-bold text-sky-700 dark:text-sky-300 underline hover:text-sky-900 dark:hover:text-sky-100 cursor-pointer disabled:opacity-50"
+                className="mt-2 text-xs font-bold text-sky-700 dark:text-sky-300 underline hover:text-sky-900 dark:hover:text-sky-100 cursor-pointer disabled:opacity-60 disabled:no-underline"
               >
-                {resendingVerification ? 'Sending...' : 'Resend verification email'}
+                {resendingVerification
+                  ? 'Sending...'
+                  : resendCooldownSeconds > 0
+                  ? `Resend available in ${resendCooldownSeconds}s`
+                  : 'Resend verification email'}
               </button>
             )}
           </div>
@@ -472,16 +565,22 @@ export const AlertsPage: React.FC<{ onNavigate: (path: string) => void }> = () =
         <div className="p-4 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-2xl text-rose-900 dark:text-rose-200 text-xs sm:text-sm font-semibold flex items-start gap-3 animate-in fade-in">
           <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <p className="font-bold">Unable to process</p>
+            <p className="font-bold">{errorHeading}</p>
             <p className="text-xs text-rose-800 dark:text-rose-300 mt-0.5">{errorMessage}</p>
-            {verificationExpired && (
+            {(verificationExpired || verificationSendFailed) && (
               <button
                 type="button"
-                disabled={resendingVerification}
+                disabled={resendingVerification || resendCooldownSeconds > 0}
                 onClick={handleResendVerification}
-                className="mt-2 text-xs font-bold text-rose-700 dark:text-rose-300 underline hover:text-rose-900 dark:hover:text-rose-100 cursor-pointer disabled:opacity-50"
+                className="mt-2 text-xs font-bold text-rose-700 dark:text-rose-300 underline hover:text-rose-900 dark:hover:text-rose-100 cursor-pointer disabled:opacity-60 disabled:no-underline"
               >
-                {resendingVerification ? 'Sending...' : 'Request a new verification email'}
+                {resendingVerification
+                  ? 'Sending...'
+                  : resendCooldownSeconds > 0
+                  ? `Retry available in ${resendCooldownSeconds}s`
+                  : verificationSendFailed
+                  ? 'Retry verification email'
+                  : 'Request a new verification email'}
               </button>
             )}
           </div>

@@ -144,9 +144,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         userId: currentUser?.id,
         consentGiven: true
       });
+      if (res.verificationRequired && !res.emailSent) {
+        setAlertSuccess(false);
+        setAlertErrorMessage(
+          res.message ||
+            'Your email registration is saved as unverified, but the verification email could not be sent. Please try again.'
+        );
+        return;
+      }
       setAlertSuccess(true);
       setAlertSuccessMessage(
-        res.message || 'A verification email has been sent. Please check your inbox to complete registration.'
+        res.message ||
+          'The verification email has been accepted for processing. Please check your inbox and spam folder to complete registration.'
       );
       if (!res.verificationRequired) {
         setAlertEmail('');

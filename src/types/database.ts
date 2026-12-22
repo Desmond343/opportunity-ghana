@@ -434,6 +434,11 @@ export interface AlertSubscription {
   emailVerifiedAt?: string | null;
   verificationTokenExpiresAt?: string | null;
   verificationSentAt?: string | null;
+  verificationEmailStatus?: 'accepted' | 'failed' | 'unconfigured' | null;
+  verificationEmailProvider?: string | null;
+  verificationEmailMessageId?: string | null;
+  verificationEmailAcceptedAt?: string | null;
+  verificationEmailError?: string | null;
   source?: string;
   consentGiven?: boolean;
   consentTimestamp?: string | null;

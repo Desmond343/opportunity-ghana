@@ -33,6 +33,10 @@ export interface SubscribeResult {
   alreadyVerified?: boolean;
   verificationRequired?: boolean;
   emailSent?: boolean;
+  deliveryStatus?: 'accepted' | 'failed' | 'unconfigured';
+  emailProvider?: string;
+  retryAfterSeconds?: number;
+  canRetry?: boolean;
   reactivated?: boolean;
   isNew?: boolean;
   preferencesOnly?: boolean;
@@ -275,7 +279,13 @@ export const AlertSubscriptionsService = {
       }
 
       const msg = data?.error || `Subscription failed (HTTP ${response.status}).`;
-      apiError = new Error(msg);
+      const enrichedError: any = new Error(msg);
+      enrichedError.code = data?.code;
+      enrichedError.status = response.status;
+      if (typeof data?.retryAfterSeconds === 'number') {
+        enrichedError.retryAfterSeconds = data.retryAfterSeconds;
+      }
+      apiError = enrichedError;
       throw apiError;
     } catch (err: any) {
       if (apiError) throw apiError;
@@ -328,12 +338,18 @@ export const AlertSubscriptionsService = {
     success: boolean;
     sent: boolean;
     alreadyVerified?: boolean;
+    deliveryStatus?: 'accepted' | 'failed' | 'unconfigured';
+    emailProvider?: string;
+    retryAfterSeconds?: number;
+    canRetry?: boolean;
     message: string;
   }> {
     const normalized = normalizeEmail(email);
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!normalized || !emailRegex.test(normalized)) {
-      throw new Error('Please enter a valid email address (e.g. name@domain.com).');
+      const err: any = new Error('Please enter a valid email address (e.g. name@domain.com).');
+      err.code = 'invalid_email';
+      throw err;
     }
 
     const response = await fetchWithTimeout('/api/alerts/resend-verification', {
@@ -344,7 +360,20 @@ export const AlertSubscriptionsService = {
 
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.success) {
-      throw new Error(data?.error || 'Failed to resend verification email. Please try again.');
+      const err: any = new Error(data?.error || 'Failed to resend verification email. Please try again.');
+      err.code = data?.code;
+      err.status = response.status;
+      err.deliveryStatus = data?.deliveryStatus;
+      err.canRetry = Boolean(data?.canRetry);
+      if (typeof data?.retryAfterSeconds === 'number') {
+        err.retryAfterSeconds = data.retryAfterSeconds;
+      } else {
+        const retryHeader = Number(response.headers.get('retry-after'));
+        if (Number.isFinite(retryHeader) && retryHeader > 0) {
+          err.retryAfterSeconds = Math.ceil(retryHeader);
+        }
+      }
+      throw err;
     }
 
     return data;
