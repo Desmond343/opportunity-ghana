@@ -30,9 +30,6 @@ export interface SubscribeResult {
   success: boolean;
   subscriber: AlertSubscription;
   alreadySubscribed?: boolean;
-  alreadyVerified?: boolean;
-  verificationRequired?: boolean;
-  emailSent?: boolean;
   reactivated?: boolean;
   isNew?: boolean;
   preferencesOnly?: boolean;
@@ -44,7 +41,7 @@ export interface TokenPreferencesSnapshot {
   categories: string[];
   regions: string[];
   frequency: 'instant' | 'daily' | 'weekly';
-  status: 'pending_verification' | 'active' | 'unsubscribed';
+  status: 'active' | 'unsubscribed';
   active: boolean;
   consentGiven: boolean;
   consentTimestamp?: string | null;
@@ -140,7 +137,6 @@ function generateClientUnsubscribeToken(): string {
 
 function isSubscriberActive(sub: Partial<AlertSubscription>): boolean {
   return (
-    sub.emailVerified !== false &&
     sub.status === 'active' &&
     sub.active === true &&
     sub.consentGiven !== false &&
@@ -281,73 +277,6 @@ export const AlertSubscriptionsService = {
       if (apiError) throw apiError;
       throw err instanceof Error ? err : new Error('Unable to reach subscription service.');
     }
-  },
-
-  /**
-   * Verify email ownership using a single-use, time-limited verification token.
-   */
-  async verifyEmail(token: string): Promise<{
-    success: boolean;
-    alreadyVerified?: boolean;
-    subscriber?: AlertSubscription;
-    message: string;
-    code?: string;
-  }> {
-    const cleanToken = (token || '').trim();
-    if (!cleanToken || cleanToken.length < 32) {
-      const err: any = new Error('This verification link is invalid or has already been used. Request a new verification email.');
-      err.code = 'invalid_token';
-      throw err;
-    }
-
-    const response = await fetchWithTimeout('/api/alerts/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: cleanToken })
-    });
-
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.success) {
-      const err: any = new Error(data?.error || 'This verification link is invalid or has already been used. Request a new verification email.');
-      err.code = data?.code;
-      err.status = response.status;
-      throw err;
-    }
-
-    if (data.subscriber) {
-      this.cacheLocalSubscriber(data.subscriber);
-    }
-    window.dispatchEvent(new CustomEvent('alert-subscribers-changed', { detail: data.subscriber }));
-    return data;
-  },
-
-  /**
-   * Request a fresh verification email for a pending/unverified subscription (rate-limited).
-   */
-  async resendVerification(email: string): Promise<{
-    success: boolean;
-    sent: boolean;
-    alreadyVerified?: boolean;
-    message: string;
-  }> {
-    const normalized = normalizeEmail(email);
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!normalized || !emailRegex.test(normalized)) {
-      throw new Error('Please enter a valid email address (e.g. name@domain.com).');
-    }
-
-    const response = await fetchWithTimeout('/api/alerts/resend-verification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: normalized })
-    });
-
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.success) {
-      throw new Error(data?.error || 'Failed to resend verification email. Please try again.');
-    }
-
-    return data;
   },
 
   /**

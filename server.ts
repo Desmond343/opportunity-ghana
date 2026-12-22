@@ -1539,6 +1539,7 @@ app.post('/api/alerts/subscribe', async (req, res) => {
     );
 
     if (!result.persistence.durable) {
+      console.error('[AlertsAPI] Subscription persistence failed:', result.persistence.error || result.persistence.driver);
       return res.status(503).json({
         success: false,
         code: 'persistence_unavailable',
@@ -1547,18 +1548,17 @@ app.post('/api/alerts/subscribe', async (req, res) => {
       });
     }
 
-    // Only auto-sync verified, active subscribers to connected Google Sheets
+    // Best-effort mirror of active subscriber to connected Google Sheets (never fails the subscription)
     if (isSubscriberActive(result.subscriber)) {
-      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
+      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch((syncErr: any) => {
+        console.warn('[AlertsAPI] Google Sheets auto-sync skipped:', syncErr?.message || syncErr);
+      });
     }
 
     return res.json({
       success: true,
       subscriber: toPublicSubscriberView(result.subscriber),
       alreadySubscribed: result.alreadySubscribed,
-      alreadyVerified: result.alreadyVerified,
-      verificationRequired: result.verificationRequired,
-      emailSent: result.emailSent,
       reactivated: result.reactivated,
       isNew: result.isNew,
       preferencesOnly: result.preferencesOnly,
@@ -1574,126 +1574,35 @@ app.post('/api/alerts/subscribe', async (req, res) => {
   }
 });
 
-// 1a. PUBLIC: Verify email ownership via time-limited single-use token (GET link click or POST)
-app.get('/api/alerts/verify', async (req, res) => {
-  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+// 1a. Legacy verification endpoints retired — subscriptions are saved directly as active
+app.get('/api/alerts/verify', (req, res) => {
   const wantsJson =
     req.query.format === 'json' ||
     (req.headers.accept && req.headers.accept.includes('application/json') && !req.headers.accept.includes('text/html'));
-
-  if (!token) {
-    if (wantsJson) {
-      return res.status(400).json({ success: false, code: 'invalid_token', error: 'This verification link is invalid or has already been used. Request a new verification email.' });
-    }
-    return res.redirect('/alerts?action=verify&status=invalid');
+  if (wantsJson) {
+    return res.status(410).json({
+      success: false,
+      code: 'verification_disabled',
+      error: 'Email verification is no longer required. Subscriptions are saved directly as active.'
+    });
   }
-
-  try {
-    const authToken = extractBearerToken(req);
-    const baseUrl = getRequestBaseUrl(req);
-    const result = await alertsStore.verifyEmailByToken(token, { authToken, baseUrl });
-
-    if (!result.persistence.durable) {
-      if (wantsJson) {
-        return res.status(503).json({
-          success: false,
-          code: 'persistence_unavailable',
-          error: 'Unable to activate your subscription right now. Please try again in a moment.'
-        });
-      }
-      return res.redirect('/alerts?action=verify&status=error');
-    }
-
-    if (isSubscriberActive(result.subscriber)) {
-      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
-    }
-
-    if (wantsJson) {
-      return res.json({
-        success: true,
-        alreadyVerified: result.alreadyVerified,
-        subscriber: toPublicSubscriberView(result.subscriber),
-        message: result.message
-      });
-    }
-
-    const statusParam = result.alreadyVerified ? 'already_verified' : 'verified';
-    return res.redirect(`/alerts?action=verify&status=${statusParam}`);
-  } catch (err: any) {
-    if (err instanceof AlertHttpError) {
-      if (wantsJson) {
-        return res.status(err.status).json({ success: false, code: err.code, error: err.message });
-      }
-      const statusParam = err.code === 'verification_expired' ? 'expired' : 'invalid';
-      return res.redirect(`/alerts?action=verify&status=${statusParam}`);
-    }
-    console.error('Error verifying alert email:', err);
-    if (wantsJson) {
-      return res.status(500).json({ success: false, error: 'Failed to verify email address.' });
-    }
-    return res.redirect('/alerts?action=verify&status=error');
-  }
+  return res.redirect('/alerts');
 });
 
-app.post('/api/alerts/verify', async (req, res) => {
-  try {
-    const body = req.body || {};
-    const token = typeof body.token === 'string' ? body.token.trim() : '';
-    const authToken = extractBearerToken(req);
-    const baseUrl = getRequestBaseUrl(req);
-
-    const result = await alertsStore.verifyEmailByToken(token, { authToken, baseUrl });
-
-    if (!result.persistence.durable) {
-      return res.status(503).json({
-        success: false,
-        code: 'persistence_unavailable',
-        error: 'Unable to activate your subscription right now. Please try again in a moment.'
-      });
-    }
-
-    if (isSubscriberActive(result.subscriber)) {
-      await autoSyncSubscriberToGoogleSheet(result.subscriber, { authToken, baseUrl }).catch(() => {});
-    }
-
-    return res.json({
-      success: true,
-      alreadyVerified: result.alreadyVerified,
-      subscriber: toPublicSubscriberView(result.subscriber),
-      message: result.message
-    });
-  } catch (err: any) {
-    if (err instanceof AlertHttpError) {
-      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
-    }
-    console.error('Error verifying alert email:', err);
-    return res.status(500).json({ success: false, error: 'Failed to verify email address.' });
-  }
+app.post('/api/alerts/verify', (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    code: 'verification_disabled',
+    error: 'Email verification is no longer required. Subscriptions are saved directly as active.'
+  });
 });
 
-// 1a-ii. PUBLIC: Rate-limited resend verification email
-app.post('/api/alerts/resend-verification', async (req, res) => {
-  try {
-    const body = req.body || {};
-    const email = typeof body.email === 'string' ? body.email : '';
-    const authToken = extractBearerToken(req);
-    const baseUrl = getRequestBaseUrl(req);
-
-    const result = await alertsStore.resendVerificationEmail(email, { authToken, baseUrl });
-
-    return res.json({
-      success: true,
-      sent: result.sent,
-      alreadyVerified: result.alreadyVerified,
-      message: result.message
-    });
-  } catch (err: any) {
-    if (err instanceof AlertHttpError) {
-      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
-    }
-    console.error('Error resending verification email:', err);
-    return res.status(500).json({ success: false, error: 'Failed to resend verification email. Please try again.' });
-  }
+app.post('/api/alerts/resend-verification', (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    code: 'verification_disabled',
+    error: 'Email verification is no longer required. Subscriptions are saved directly as active.'
+  });
 });
 
 // 1b. PUBLIC: Look up subscriber preferences via cryptographic unsubscribeToken (never exposes PII or raw DB IDs)
@@ -2115,7 +2024,7 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
           index + 1,
           s.id,
           s.email,
-          s.status === 'pending_verification' ? 'Pending Verification' : isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
+          isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
           has(/scholarship/i),
           has(/grant/i),
           has(/job/i),
@@ -2163,7 +2072,7 @@ app.get('/api/admin/alerts/export', verifyAdminAuth, async (req, res) => {
         'No.': index + 1,
         'Subscriber ID': s.id || '',
         'Email Address': s.email || '',
-        'Status': s.status === 'pending_verification' ? 'Pending Verification' : isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
+        'Status': isSubscriberActive(s) ? 'Active' : 'Unsubscribed',
         'Target Categories': cats,
         'Target Regions': regs,
         'Dispatch Frequency': (s.frequency || 'Daily').toUpperCase(),

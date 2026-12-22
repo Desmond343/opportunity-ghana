@@ -428,12 +428,8 @@ export interface AlertSubscription {
   categories: string[];
   regions?: string[];
   frequency: 'instant' | 'daily' | 'weekly';
-  status: 'pending_verification' | 'active' | 'unsubscribed';
+  status: 'active' | 'unsubscribed';
   active: boolean;
-  emailVerified?: boolean;
-  emailVerifiedAt?: string | null;
-  verificationTokenExpiresAt?: string | null;
-  verificationSentAt?: string | null;
   source?: string;
   consentGiven?: boolean;
   consentTimestamp?: string | null;

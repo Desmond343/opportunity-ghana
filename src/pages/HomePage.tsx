@@ -146,11 +146,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       });
       setAlertSuccess(true);
       setAlertSuccessMessage(
-        res.message || 'A verification email has been sent. Please check your inbox to complete registration.'
+        res.message ||
+          'Your subscription has been saved successfully! You will receive opportunity alerts based on your selected preferences.'
       );
-      if (!res.verificationRequired) {
-        setAlertEmail('');
-      }
+      setAlertEmail('');
       alertTimerRef.current = setTimeout(() => setAlertSuccess(false), 10000);
     } catch (err: any) {
       setAlertErrorMessage(err?.message || 'Failed to register alert email. Please try again.');
