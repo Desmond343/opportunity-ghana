@@ -1559,10 +1559,6 @@ app.post('/api/alerts/subscribe', async (req, res) => {
       alreadyVerified: result.alreadyVerified,
       verificationRequired: result.verificationRequired,
       emailSent: result.emailSent,
-      ...(result.deliveryStatus ? { deliveryStatus: result.deliveryStatus } : {}),
-      ...(result.emailProvider ? { emailProvider: result.emailProvider } : {}),
-      ...(result.retryAfterSeconds !== undefined ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
-      canRetry: Boolean(result.verificationRequired && !result.emailSent),
       reactivated: result.reactivated,
       isNew: result.isNew,
       preferencesOnly: result.preferencesOnly,
@@ -1571,15 +1567,7 @@ app.post('/api/alerts/subscribe', async (req, res) => {
     });
   } catch (err: any) {
     if (err instanceof AlertHttpError) {
-      if (err.retryAfterSeconds) {
-        res.setHeader('Retry-After', String(err.retryAfterSeconds));
-      }
-      return res.status(err.status).json({
-        success: false,
-        code: err.code,
-        error: err.message,
-        ...(err.retryAfterSeconds !== undefined ? { retryAfterSeconds: err.retryAfterSeconds } : {})
-      });
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
     }
     console.error('Error subscribing email to alerts:', err);
     return res.status(500).json({ success: false, error: 'Failed to save alert subscription. Please try again.' });
@@ -1693,42 +1681,15 @@ app.post('/api/alerts/resend-verification', async (req, res) => {
 
     const result = await alertsStore.resendVerificationEmail(email, { authToken, baseUrl });
 
-    if (!result.sent && !result.alreadyVerified && result.matchedSubscriber) {
-      const httpStatus = result.deliveryStatus === 'unconfigured' ? 503 : 502;
-      const code =
-        result.deliveryStatus === 'unconfigured' ? 'email_service_unconfigured' : 'email_send_failed';
-      return res.status(httpStatus).json({
-        success: false,
-        sent: false,
-        alreadyVerified: false,
-        code,
-        deliveryStatus: result.deliveryStatus || 'failed',
-        ...(result.emailProvider ? { emailProvider: result.emailProvider } : {}),
-        canRetry: true,
-        error: result.message
-      });
-    }
-
     return res.json({
       success: true,
       sent: result.sent,
       alreadyVerified: result.alreadyVerified,
-      ...(result.deliveryStatus ? { deliveryStatus: result.deliveryStatus } : {}),
-      ...(result.emailProvider ? { emailProvider: result.emailProvider } : {}),
-      ...(result.retryAfterSeconds !== undefined ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
       message: result.message
     });
   } catch (err: any) {
     if (err instanceof AlertHttpError) {
-      if (err.retryAfterSeconds) {
-        res.setHeader('Retry-After', String(err.retryAfterSeconds));
-      }
-      return res.status(err.status).json({
-        success: false,
-        code: err.code,
-        error: err.message,
-        ...(err.retryAfterSeconds !== undefined ? { retryAfterSeconds: err.retryAfterSeconds } : {})
-      });
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
     }
     console.error('Error resending verification email:', err);
     return res.status(500).json({ success: false, error: 'Failed to resend verification email. Please try again.' });
