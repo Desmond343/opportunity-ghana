@@ -458,6 +458,12 @@ export interface AlertSubscriberMetrics {
 
 export interface GoogleSheetsConfig {
   isConnected: boolean;
+  connectionState?: 'connected' | 'refreshable' | 'reauth_required' | 'not_connected' | 'error';
+  isAuthorized?: boolean;
+  needsReconnect?: boolean;
+  authError?: string | null;
+  lastAuthErrorAt?: string | null;
+  hasActiveConfiguration?: boolean;
   connectedEmail?: string;
   connectedAt?: string | null;
   spreadsheetId?: string;

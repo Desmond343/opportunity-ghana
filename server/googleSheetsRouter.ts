@@ -18,6 +18,7 @@ import {
   getSpreadsheetMetadata,
   listUserSpreadsheets,
   loadGoogleSheetsConfig,
+  refreshGoogleAccessToken,
   saveGoogleSheetsConfig,
   syncSubscribersToSheet,
   verifySignedOAuthState
@@ -60,18 +61,70 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
     try {
       const authToken = extractBearerTokenFromReq(req);
       const overrideToken = extractGoogleAccessTokenHeader(req);
-      const cfg = await loadGoogleSheetsConfig(authToken);
+      let cfg = await loadGoogleSheetsConfig(authToken);
       const creds = getGoogleOAuthCredentials(cfg);
       const redirectUri = getEffectiveGoogleRedirectUri(req);
+      const hasServerOAuthCredentials = Boolean(creds.clientId && creds.clientSecret);
 
-      const isConnected = Boolean(
+      // If connected with an expired/expiring access token and a valid refresh token, proactively renew it now
+      const initialHealth = getGoogleTokenHealth(cfg);
+      if (
+        cfg.isConnected &&
+        hasServerOAuthCredentials &&
+        initialHealth.hasRefreshToken &&
+        !cfg.refreshFailedInvalidGrant &&
+        (initialHealth.tokenStatus === 'expired' || initialHealth.tokenStatus === 'expiring_soon')
+      ) {
+        await refreshGoogleAccessToken(cfg, authToken).catch(() => null);
+        cfg = getCachedGoogleSheetsConfig();
+      }
+
+      const hasTokenConfig = Boolean(
         cfg.isConnected &&
           (cfg.tokens?.access_token || cfg.tokens?.refresh_token || overrideToken)
       );
       const tokenHealth = getGoogleTokenHealth(cfg);
-      const hasServerOAuthCredentials = Boolean(creds.clientId && creds.clientSecret);
-      const autoRefreshReady = Boolean(isConnected && tokenHealth.hasRefreshToken && hasServerOAuthCredentials);
-      const authMode: 'offline_auto_refresh' | 'popup_short_lived' | 'disconnected' = !isConnected
+      const autoRefreshReady = Boolean(
+        hasTokenConfig &&
+          tokenHealth.hasRefreshToken &&
+          hasServerOAuthCredentials &&
+          !cfg.refreshFailedInvalidGrant
+      );
+
+      let connectionState = tokenHealth.connectionState;
+      let isAuthorized = tokenHealth.isAuthorized;
+      let needsReconnect = tokenHealth.needsReconnect;
+      let authError: string | null = cfg.lastAuthError || null;
+
+      // Treat an override header token as temporarily authorized if server tokens expired
+      if (overrideToken && connectionState === 'reauth_required') {
+        connectionState = 'connected';
+        isAuthorized = true;
+        needsReconnect = false;
+      }
+
+      // If a refresh token exists but server OAuth credentials are missing, it cannot auto-refresh
+      if (
+        hasTokenConfig &&
+        !hasServerOAuthCredentials &&
+        tokenHealth.tokenStatus === 'expired'
+      ) {
+        connectionState = 'reauth_required';
+        isAuthorized = false;
+        needsReconnect = true;
+        authError =
+          authError ||
+          'Google authorization expired. Please click "Connect Google Sheets" to reconnect.';
+      } else if (connectionState === 'reauth_required' && !authError) {
+        authError =
+          'Google authorization expired. Please click "Connect Google Sheets" to reconnect.';
+      } else if (connectionState === 'connected') {
+        authError = null;
+      }
+
+      const isConnected = Boolean(hasTokenConfig && isAuthorized);
+
+      const authMode: 'offline_auto_refresh' | 'popup_short_lived' | 'disconnected' = !hasTokenConfig
         ? 'disconnected'
         : autoRefreshReady
           ? 'offline_auto_refresh'
@@ -80,6 +133,12 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       return res.json({
         success: true,
         isConnected,
+        connectionState,
+        isAuthorized,
+        needsReconnect,
+        authError,
+        lastAuthErrorAt: cfg.lastAuthErrorAt || null,
+        hasActiveConfiguration: Boolean(cfg.spreadsheetId || cfg.connectedEmail),
         connectedEmail: cfg.connectedEmail || '',
         connectedAt: cfg.connectedAt || null,
         spreadsheetId: cfg.spreadsheetId || '',
@@ -133,7 +192,10 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       }
 
       const state = createSignedOAuthState((req as any).user?.uid || 'admin', cfg);
-      const needsRefreshToken = !cfg.tokens?.refresh_token || req.query.forceConsent === 'true';
+      const needsRefreshToken =
+        !cfg.tokens?.refresh_token ||
+        Boolean(cfg.refreshFailedInvalidGrant) ||
+        req.query.forceConsent === 'true';
 
       const scopes = [
         'https://www.googleapis.com/auth/spreadsheets',
@@ -266,7 +328,7 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
       }
 
       const savedRefreshToken = tokenData.refresh_token || cfg.tokens?.refresh_token || '';
-      await saveGoogleSheetsConfig({
+      const persistence = await saveGoogleSheetsConfig({
         ...cfg,
         isConnected: true,
         connectedEmail: connectedEmail || cfg.connectedEmail || 'Google Administrator',
@@ -278,15 +340,30 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
           token_type: tokenData.token_type || 'Bearer',
           scope: tokenData.scope || cfg.tokens?.scope || ''
         },
-        lastSyncError: null
+        lastSyncError: null,
+        lastAuthError: null,
+        lastAuthErrorAt: null,
+        refreshFailedInvalidGrant: false
       });
+
+      if (!persistence.firestoreSynced && !persistence.diskSynced) {
+        const msg =
+          persistence.error ||
+          'Google authorized successfully, but credentials could not be saved to server storage. Check Firebase Admin credentials.';
+        console.error('[GoogleSheets Callback] Persistence failed:', msg);
+        if (wantsJson) {
+          return res.status(500).json({ success: false, code: 'persistence_failed', error: msg, persistence });
+        }
+        return res.redirect(`/admin/subscribers?sheets_error=${encodeURIComponent(msg)}`);
+      }
 
       console.info(`[GoogleSheets] Successfully connected Google account: ${connectedEmail} (offlineRefresh=${Boolean(savedRefreshToken)})`);
       if (wantsJson) {
         return res.json({
           success: true,
           connectedEmail: connectedEmail || 'Google Administrator',
-          hasRefreshToken: Boolean(savedRefreshToken)
+          hasRefreshToken: Boolean(savedRefreshToken),
+          persistence
         });
       }
       return res.redirect('/admin/subscribers?sheets_connected=true');
@@ -348,7 +425,10 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
           token_type: 'Bearer'
         },
         lastSyncStatus: 'idle' as const,
-        lastSyncError: null
+        lastSyncError: null,
+        lastAuthError: null,
+        lastAuthErrorAt: null,
+        refreshFailedInvalidGrant: false
       };
 
       const persistence = await saveGoogleSheetsConfig(updatedConfig, authToken);
@@ -632,7 +712,10 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
           connectedAt: null,
           tokens: null,
           lastSyncStatus: 'idle',
-          lastSyncError: null
+          lastSyncError: null,
+          lastAuthError: null,
+          lastAuthErrorAt: null,
+          refreshFailedInvalidGrant: false
         },
         authToken
       );

@@ -212,6 +212,7 @@ async function runTests() {
     let oauthRefreshPostCount = 0;
     let lastAuthHeaderSeen = '';
     let rejectOldTokenWith401 = false;
+    let simulateInvalidGrant = false;
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -240,6 +241,15 @@ async function runTests() {
           oauthRefreshPostCount++;
           // Simulate brief async delay so concurrent callers hit the mutex
           await new Promise((resolve) => setTimeout(resolve, 40));
+          if (simulateInvalidGrant) {
+            return new Response(
+              JSON.stringify({
+                error: 'invalid_grant',
+                error_description: 'Token has been expired or revoked.'
+              }),
+              { status: 400, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
           // Intentionally omit refresh_token to verify existing refresh_token is preserved
           return new Response(
             JSON.stringify({
@@ -648,8 +658,132 @@ async function runTests() {
         'POST /test-connection automatically refreshes token on 401 and retries successfully'
       );
 
+      // 3f-3. Proactive auto-refresh on GET /status when access token is expired with valid refresh_token
+      const preProactive = getCachedGoogleSheetsConfig();
+      await saveGoogleSheetsConfig({
+        ...preProactive,
+        tokens: {
+          ...preProactive.tokens,
+          access_token: 'ya29.expired_for_status',
+          expiry_date: Date.now() - 60_000
+        }
+      });
+      const refreshesBeforeStatus = oauthRefreshPostCount;
+      const proactiveStatusRes = await origFetch(`${baseUrl}/api/admin/google-sheets/status`);
+      const proactiveStatusJson = (await proactiveStatusRes.json()) as any;
+      assert(
+        proactiveStatusRes.status === 200 &&
+          proactiveStatusJson.connectionState === 'connected' &&
+          proactiveStatusJson.isAuthorized === true &&
+          proactiveStatusJson.needsReconnect === false &&
+          proactiveStatusJson.authError === null &&
+          oauthRefreshPostCount === refreshesBeforeStatus + 1,
+        'GET /status proactively refreshes expired access token and returns connectionState=connected'
+      );
+
+      // 3f-4. invalid_grant marks refreshFailedInvalidGrant without wiping refresh_token or spreadsheetId
+      const preInvalidGrant = getCachedGoogleSheetsConfig();
+      await saveGoogleSheetsConfig({
+        ...preInvalidGrant,
+        tokens: {
+          ...preInvalidGrant.tokens,
+          access_token: 'ya29.expired_invalid_grant',
+          expiry_date: Date.now() - 60_000
+        }
+      });
+      simulateInvalidGrant = true;
+      const igStatusRes = await origFetch(`${baseUrl}/api/admin/google-sheets/status`);
+      const igStatusJson = (await igStatusRes.json()) as any;
+      simulateInvalidGrant = false;
+      const afterIgCfg = getCachedGoogleSheetsConfig();
+      assert(
+        igStatusRes.status === 200 &&
+          igStatusJson.connectionState === 'reauth_required' &&
+          igStatusJson.isAuthorized === false &&
+          igStatusJson.needsReconnect === true &&
+          Boolean(igStatusJson.authError) &&
+          afterIgCfg.refreshFailedInvalidGrant === true &&
+          afterIgCfg.tokens?.refresh_token === '1//0g_test_refresh_token_secret' &&
+          afterIgCfg.spreadsheetId === 'sheet_id_1',
+        'invalid_grant flags reauth_required without wiping refresh_token or spreadsheetId'
+      );
+
+      // 3f-5. GET /auth-url forces prompt=consent when refreshFailedInvalidGrant is true
+      const reauthUrlRes = await origFetch(`${baseUrl}/api/admin/google-sheets/auth-url`);
+      const reauthUrlJson = (await reauthUrlRes.json()) as any;
+      const parsedReauthUrl = new URL(reauthUrlJson.authUrl);
+      assert(
+        reauthUrlRes.status === 200 &&
+          parsedReauthUrl.searchParams.get('prompt') === 'consent' &&
+          reauthUrlJson.requestedOfflineConsent === true,
+        'GET /auth-url forces prompt=consent when refreshFailedInvalidGrant is true'
+      );
+
+      // 3f-6. GET /callback clears refreshFailedInvalidGrant & lastAuthError after verified persistence
+      const reauthState = parsedReauthUrl.searchParams.get('state') || '';
+      const reauthCbRes = await origFetch(
+        `${baseUrl}/api/admin/google-sheets/callback?code=renewed_code&state=${encodeURIComponent(reauthState)}&format=json`,
+        { headers: { Accept: 'application/json' } }
+      );
+      const reauthCbJson = (await reauthCbRes.json()) as any;
+      const afterReauthCbCfg = getCachedGoogleSheetsConfig();
+      assert(
+        reauthCbRes.status === 200 &&
+          reauthCbJson.success === true &&
+          !afterReauthCbCfg.refreshFailedInvalidGrant &&
+          !afterReauthCbCfg.lastAuthError,
+        'GET /callback clears refreshFailedInvalidGrant and lastAuthError on success'
+      );
+
+      // 3f-7. POST /connect-token clears error flags while preserving refresh_token and spreadsheetId
+      await saveGoogleSheetsConfig({
+        ...afterReauthCbCfg,
+        lastAuthError: 'Stale error before connect-token',
+        lastAuthErrorAt: new Date().toISOString(),
+        refreshFailedInvalidGrant: true
+      });
+      const ctRes = await origFetch(`${baseUrl}/api/admin/google-sheets/connect-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: 'ya29.fresh_popup_token', expiresIn: 3600 })
+      });
+      const ctJson = (await ctRes.json()) as any;
+      const afterCtCfg = getCachedGoogleSheetsConfig();
+      assert(
+        ctRes.status === 200 &&
+          ctJson.success === true &&
+          !afterCtCfg.refreshFailedInvalidGrant &&
+          !afterCtCfg.lastAuthError &&
+          afterCtCfg.tokens?.refresh_token === '1//0g_test_refresh_token_secret' &&
+          afterCtCfg.spreadsheetId === 'sheet_id_1',
+        'POST /connect-token clears auth errors and preserves existing refresh_token and spreadsheetId'
+      );
+
+      // 3f-8. Expired access token with NO refresh_token reports reauth_required
       delete process.env.GOOGLE_CLIENT_ID;
       delete process.env.GOOGLE_CLIENT_SECRET;
+      await saveGoogleSheetsConfig({
+        ...afterCtCfg,
+        tokens: {
+          access_token: 'ya29.expired_popup_only',
+          refresh_token: undefined,
+          expiry_date: Date.now() - 120_000
+        }
+      });
+      // Simulate a fresh popup-only record on disk without a refresh token
+      const rawDiskCfg = JSON.parse(fs.readFileSync(tempConfigPath, 'utf8'));
+      delete rawDiskCfg.tokens.refresh_token;
+      fs.writeFileSync(tempConfigPath, JSON.stringify(rawDiskCfg, null, 2), 'utf8');
+      const noRefreshStatusRes = await origFetch(`${baseUrl}/api/admin/google-sheets/status`);
+      const noRefreshStatusJson = (await noRefreshStatusRes.json()) as any;
+      assert(
+        noRefreshStatusRes.status === 200 &&
+          noRefreshStatusJson.connectionState === 'reauth_required' &&
+          noRefreshStatusJson.isAuthorized === false &&
+          noRefreshStatusJson.needsReconnect === true &&
+          noRefreshStatusJson.isConnected === false,
+        `GET /status reports reauth_required when popup-only token is expired (got ${noRefreshStatusJson.connectionState})`
+      );
 
       // 3g. Disconnect clears token & state
       const discRes = await origFetch(`${baseUrl}/api/admin/google-sheets/disconnect`, { method: 'POST' });

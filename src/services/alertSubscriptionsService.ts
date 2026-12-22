@@ -1042,9 +1042,11 @@ export const AlertSubscriptionsService = {
   },
 
   async getGoogleSheetsAuthUrl(
-    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>
+    tokenGetter?: (forceRefresh?: boolean) => Promise<string | null>,
+    options?: { forceConsent?: boolean }
   ): Promise<{ success: boolean; authUrl?: string; error?: string; details?: string; redirectUri?: string; code?: string }> {
-    return this.safeGoogleSheetsFetch('/api/admin/google-sheets/auth-url', { method: 'GET' }, tokenGetter);
+    const qs = options?.forceConsent ? '?forceConsent=true' : '';
+    return this.safeGoogleSheetsFetch(`/api/admin/google-sheets/auth-url${qs}`, { method: 'GET' }, tokenGetter);
   },
 
   async connectGoogleSheetsToken(

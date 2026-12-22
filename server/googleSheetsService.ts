@@ -23,11 +23,20 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const IN_MEMORY_STATE_SECRET = crypto.randomBytes(32).toString('hex');
 
 export type GoogleTokenStatus = 'valid' | 'expiring_soon' | 'expired' | 'missing';
+export type GoogleConnectionState =
+  | 'connected'
+  | 'refreshable'
+  | 'reauth_required'
+  | 'not_connected'
+  | 'error';
 
 export interface GoogleTokenHealth {
   hasRefreshToken: boolean;
   tokenExpiresAt: number | null;
   tokenStatus: GoogleTokenStatus;
+  connectionState: GoogleConnectionState;
+  isAuthorized: boolean;
+  needsReconnect: boolean;
 }
 
 export interface GoogleSheetsTokens {
@@ -55,6 +64,9 @@ export interface GoogleSheetsConfigState {
   lastSyncCount?: number;
   lastSyncStatus?: 'success' | 'failed' | 'idle';
   lastSyncError?: string | null;
+  lastAuthError?: string | null;
+  lastAuthErrorAt?: string | null;
+  refreshFailedInvalidGrant?: boolean;
   updatedAt?: string;
 }
 
@@ -123,7 +135,10 @@ const DEFAULT_CONFIG: GoogleSheetsConfigState = {
   lastSyncAt: null,
   lastSyncCount: 0,
   lastSyncStatus: 'idle',
-  lastSyncError: null
+  lastSyncError: null,
+  lastAuthError: null,
+  lastAuthErrorAt: null,
+  refreshFailedInvalidGrant: false
 };
 
 function getAppletConfig(): { projectId: string; databaseId: string; oAuthClientId: string } {
@@ -392,6 +407,9 @@ export async function saveGoogleSheetsConfig(
     lastSyncCount: normalized.lastSyncCount || 0,
     lastSyncStatus: normalized.lastSyncStatus || 'idle',
     lastSyncError: normalized.lastSyncError || null,
+    lastAuthError: normalized.lastAuthError || null,
+    lastAuthErrorAt: normalized.lastAuthErrorAt || null,
+    refreshFailedInvalidGrant: Boolean(normalized.refreshFailedInvalidGrant),
     updatedAt: now
   };
 
@@ -584,25 +602,78 @@ export function getGoogleTokenHealth(cfg: GoogleSheetsConfigState): GoogleTokenH
   const expiry = cfg.tokens?.expiry_date && cfg.tokens.expiry_date > 0 ? cfg.tokens.expiry_date : null;
 
   if (!cfg.isConnected || (!hasAccessToken && !hasRefreshToken)) {
-    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'missing' };
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: expiry,
+      tokenStatus: 'missing',
+      connectionState: 'not_connected',
+      isAuthorized: false,
+      needsReconnect: false
+    };
+  }
+
+  if (cfg.refreshFailedInvalidGrant) {
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: expiry,
+      tokenStatus: 'expired',
+      connectionState: 'reauth_required',
+      isAuthorized: false,
+      needsReconnect: true
+    };
   }
 
   if (!hasAccessToken) {
-    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: hasRefreshToken ? 'expired' : 'missing' };
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: expiry,
+      tokenStatus: hasRefreshToken ? 'expired' : 'missing',
+      connectionState: hasRefreshToken ? 'refreshable' : 'reauth_required',
+      isAuthorized: hasRefreshToken,
+      needsReconnect: !hasRefreshToken
+    };
   }
 
   if (!expiry) {
-    return { hasRefreshToken, tokenExpiresAt: null, tokenStatus: 'valid' };
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: null,
+      tokenStatus: 'valid',
+      connectionState: 'connected',
+      isAuthorized: true,
+      needsReconnect: false
+    };
   }
 
   const remaining = expiry - Date.now();
   if (remaining <= 0) {
-    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'expired' };
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: expiry,
+      tokenStatus: 'expired',
+      connectionState: hasRefreshToken ? 'refreshable' : 'reauth_required',
+      isAuthorized: hasRefreshToken,
+      needsReconnect: !hasRefreshToken
+    };
   }
   if (remaining <= TOKEN_REFRESH_BUFFER_MS) {
-    return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'expiring_soon' };
+    return {
+      hasRefreshToken,
+      tokenExpiresAt: expiry,
+      tokenStatus: 'expiring_soon',
+      connectionState: hasRefreshToken ? 'refreshable' : 'connected',
+      isAuthorized: true,
+      needsReconnect: false
+    };
   }
-  return { hasRefreshToken, tokenExpiresAt: expiry, tokenStatus: 'valid' };
+  return {
+    hasRefreshToken,
+    tokenExpiresAt: expiry,
+    tokenStatus: 'valid',
+    connectionState: 'connected',
+    isAuthorized: true,
+    needsReconnect: false
+  };
 }
 
 let inFlightTokenRefresh: Promise<string | null> | null = null;
@@ -667,7 +738,28 @@ export async function refreshGoogleAccessToken(
 
       if (!resp.ok) {
         const errText = await resp.text().catch(() => '');
-        console.warn('[GoogleSheets] Refresh token request failed:', parseGoogleApiError(errText, resp.status));
+        const parsedErr = parseGoogleApiError(errText, resp.status);
+        console.warn('[GoogleSheets] Refresh token request failed:', parsedErr);
+        const isInvalidGrant =
+          errText.includes('invalid_grant') ||
+          (resp.status === 401 && /invalid|revoked|expired/i.test(errText));
+        if (isInvalidGrant) {
+          const authErrMsg = 'Google authorization expired or was revoked. Please click "Connect Google Sheets" to reconnect.';
+          const nowIso = new Date().toISOString();
+          cfg.refreshFailedInvalidGrant = true;
+          cfg.lastAuthError = authErrMsg;
+          cfg.lastAuthErrorAt = nowIso;
+          // Preserve refresh_token & spreadsheet config; only flag re-authentication required
+          await saveGoogleSheetsConfig(
+            {
+              ...cfg,
+              refreshFailedInvalidGrant: true,
+              lastAuthError: authErrMsg,
+              lastAuthErrorAt: nowIso
+            },
+            authToken
+          ).catch(() => {});
+        }
         return null;
       }
 
@@ -690,11 +782,20 @@ export async function refreshGoogleAccessToken(
         ...baseState,
         ...cfg,
         isConnected: true,
-        tokens: nextTokens
+        tokens: nextTokens,
+        refreshFailedInvalidGrant: false,
+        lastAuthError: null,
+        lastAuthErrorAt: null
       };
 
       applyRefreshedTokens(cfg, nextTokens);
-      await saveGoogleSheetsConfig(updated, authToken);
+      cfg.refreshFailedInvalidGrant = false;
+      cfg.lastAuthError = null;
+      cfg.lastAuthErrorAt = null;
+      const saveResult = await saveGoogleSheetsConfig(updated, authToken);
+      if (!saveResult.firestoreSynced && !saveResult.diskSynced) {
+        console.warn('[GoogleSheets] Refreshed access token could not be persisted:', saveResult.error || 'no durable store');
+      }
       return data.access_token;
     } catch (err: any) {
       console.warn('[GoogleSheets] Refresh token network error:', err?.message || err);
@@ -769,6 +870,24 @@ export async function fetchGoogleApiWithAuth(
       resp = await runFetch(refreshed);
     } else if (options.overrideAccessToken && options.overrideAccessToken !== token) {
       resp = await runFetch(options.overrideAccessToken);
+    }
+    if (resp.status === 401 && cfg.isConnected && !options.overrideAccessToken) {
+      const authErrMsg = 'Google authorization expired. Please click "Connect Google Sheets" to reconnect.';
+      const nowIso = new Date().toISOString();
+      cfg.lastAuthError = authErrMsg;
+      cfg.lastAuthErrorAt = nowIso;
+      if (!cfg.tokens?.refresh_token) {
+        cfg.refreshFailedInvalidGrant = true;
+      }
+      await saveGoogleSheetsConfig(
+        {
+          ...cfg,
+          lastAuthError: authErrMsg,
+          lastAuthErrorAt: nowIso,
+          refreshFailedInvalidGrant: cfg.refreshFailedInvalidGrant
+        },
+        options.authToken
+      ).catch(() => {});
     }
   }
   return resp;

@@ -96,16 +96,56 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   const [availableTabs, setAvailableTabs] = useState<Array<{ sheetId: number; title: string }>>([]);
   const [loadingTabs, setLoadingTabs] = useState(false);
 
+  const effectiveConnectionState = useMemo<
+    'connected' | 'refreshable' | 'reauth_required' | 'not_connected' | 'error'
+  >(() => {
+    if (sheetsConfig.connectionState) return sheetsConfig.connectionState;
+    if (!sheetsConfig.isConnected) return 'not_connected';
+    if (sheetsConfig.tokenStatus === 'expired' && !sheetsConfig.autoRefreshReady) {
+      return 'reauth_required';
+    }
+    if (sheetsConfig.tokenStatus === 'expired' || sheetsConfig.tokenStatus === 'expiring_soon') {
+      return sheetsConfig.hasRefreshToken ? 'refreshable' : 'reauth_required';
+    }
+    return 'connected';
+  }, [sheetsConfig]);
+
+  const isSheetsAuthorized =
+    effectiveConnectionState === 'connected' || effectiveConnectionState === 'refreshable';
+  const sheetsNeedsReconnect =
+    effectiveConnectionState === 'reauth_required' || effectiveConnectionState === 'error';
+  const isActivepiecesReady = isSheetsAuthorized && Boolean(sheetsConfig.spreadsheetId);
+
   const loadSheetsStatus = async (): Promise<GoogleSheetsConfig | null> => {
     try {
       const res = await AlertSubscriptionsService.getGoogleSheetsStatus(getIdToken);
       if (res && res.success) {
         setSheetsConfig(res);
+        // Automatically clear stale expired-authorization warnings once renewed/authorized
+        if (res.connectionState === 'connected' || (res.isAuthorized && !res.needsReconnect)) {
+          setActionError((prev) =>
+            prev && /google authorization|session expired|reconnect|google sheets/i.test(prev) ? null : prev
+          );
+          setTestResult((prev) =>
+            prev && !prev.success && /google authorization|session expired|reconnect/i.test(prev.message)
+              ? null
+              : prev
+          );
+        }
         return res;
-      } else if (res && res.isNonJsonResponse && res.error) {
-        setActionError(res.error);
+      } else if (res && res.error) {
+        setSheetsConfig((prev) => ({
+          ...prev,
+          connectionState: 'error',
+          isAuthorized: false,
+          needsReconnect: true,
+          authError: res.error
+        }));
+        if (res.isNonJsonResponse) {
+          setActionError(res.error);
+        }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('[AdminAlertSubscribers] Error loading sheets status:', err);
     }
     return null;
@@ -138,6 +178,9 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         }
       } else if (res && res.error) {
         setActionError(res.error);
+        if (res.status === 401 || res.code === 'google_auth_expired' || res.code === 'sheets_not_connected') {
+          loadSheetsStatus();
+        }
       }
     } catch (err: any) {
       setActionError(err?.message || 'Could not load worksheet tabs.');
@@ -159,12 +202,14 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
   };
 
   useEffect(() => {
-    loadSheetsStatus();
-
     // Check for redirect callback params
+    let connectedFromRedirect = false;
     if (typeof window !== 'undefined' && window.location.search) {
       const params = new URLSearchParams(window.location.search);
       if (params.get('sheets_connected') === 'true') {
+        connectedFromRedirect = true;
+        setActionError(null);
+        setTestResult(null);
         setActionSuccess('Google Sheets connected successfully!');
         setTimeout(() => setActionSuccess(null), 6000);
         window.history.replaceState({}, '', window.location.pathname);
@@ -173,20 +218,34 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         window.history.replaceState({}, '', window.location.pathname);
       }
     }
+
+    loadSheetsStatus().then((updated) => {
+      if (connectedFromRedirect && updated && !updated.spreadsheetId) {
+        openSpreadsheetModal();
+      }
+    });
   }, []);
 
   const handleConnectGoogleSheets = async () => {
     setSheetsLoading(true);
     setActionError(null);
     setActionSuccess(null);
+    const shouldForceConsent = Boolean(
+      sheetsNeedsReconnect || sheetsConfig.tokenStatus === 'expired' || !sheetsConfig.hasRefreshToken
+    );
     try {
       // Step 1: Prefer server-side authorization-code flow with offline access when server OAuth credentials are configured
       if (sheetsConfig.hasServerOAuthCredentials) {
-        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken);
+        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken, {
+          forceConsent: shouldForceConsent
+        });
         if (authUrlRes && authUrlRes.success && authUrlRes.authUrl) {
           window.location.href = authUrlRes.authUrl;
           return;
         }
+        throw new Error(
+          authUrlRes?.error || 'Could not start Google OAuth authorization. Please verify OAuth server settings.'
+        );
       }
 
       // Step 2: Otherwise obtain a Google OAuth token via isolated Firebase popup (never overwrites admin session)
@@ -198,7 +257,9 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
           return;
         }
         // If popup failed/blocked/unauthorized-domain, check if server-side OAuth redirect URL is configured
-        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken);
+        const authUrlRes = await AlertSubscriptionsService.getGoogleSheetsAuthUrl(getIdToken, {
+          forceConsent: shouldForceConsent
+        });
         if (authUrlRes && authUrlRes.success && authUrlRes.authUrl) {
           window.location.href = authUrlRes.authUrl;
           return;
@@ -206,7 +267,7 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         throw new Error(popupErr?.message || authUrlRes?.error || 'Google authorization failed.');
       }
 
-      // Step 2: Persist verified token on the backend (outside popup try/catch so server errors are surfaced directly)
+      // Step 3: Persist verified token on the backend (outside popup try/catch so server errors are surfaced directly)
       const connectRes = await AlertSubscriptionsService.connectGoogleSheetsToken(
         popupToken.accessToken,
         popupToken.email,
@@ -214,12 +275,14 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
       );
 
       if (connectRes && connectRes.success) {
+        setActionError(null);
+        setTestResult(null);
         const updatedStatus = await loadSheetsStatus();
         if (!updatedStatus?.spreadsheetId) {
           setActionSuccess('Google Sheets connected! Please create or select a destination spreadsheet to start syncing.');
           openSpreadsheetModal();
         } else {
-          setActionSuccess('Google Sheets connected successfully!');
+          setActionSuccess('Google Sheets reconnected successfully!');
           setTimeout(() => setActionSuccess(null), 5000);
         }
       } else {
@@ -254,6 +317,12 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
         setActionError(res?.error || 'Failed to sync with Google Sheets');
         if (res?.code === 'missing_spreadsheet') {
           openSpreadsheetModal();
+        } else if (
+          res?.status === 401 ||
+          res?.code === 'google_auth_expired' ||
+          res?.code === 'sheets_not_connected'
+        ) {
+          await loadSheetsStatus();
         }
       }
     } catch (err: any) {
@@ -289,6 +358,13 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
           success: false,
           message: res.error || 'Connection test failed. Check spreadsheet sharing permissions.'
         });
+        if (
+          res?.status === 401 ||
+          res?.code === 'google_auth_expired' ||
+          res?.code === 'sheets_not_connected'
+        ) {
+          await loadSheetsStatus();
+        }
       }
     } catch (err: any) {
       setTestResult({
@@ -632,13 +708,13 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             )}
           </div>
 
-          {/* Connect Google Sheets / Sync Button (Prominent in Export Controls) */}
-          {!sheetsConfig.isConnected ? (
+          {/* Connect / Reconnect Google Sheets / Sync Button (Prominent in Export Controls) */}
+          {!isSheetsAuthorized ? (
             <button
               onClick={handleConnectGoogleSheets}
               disabled={sheetsLoading}
               className="px-3.5 py-2.5 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
-              title="Connect Google Sheets to organize subscriber data"
+              title={sheetsNeedsReconnect ? 'Renew expired Google Sheets authorization' : 'Connect Google Sheets to organize subscriber data'}
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none">
                 <rect width="24" height="24" rx="4" fill="#0F9D58" />
@@ -647,7 +723,13 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                 <path d="M6 15H18V17H6V15Z" fill="white" />
                 <line x1="12" y1="7" x2="12" y2="17" stroke="#0F9D58" strokeWidth="1.5" />
               </svg>
-              <span>{sheetsLoading ? 'Connecting...' : 'Connect Google Sheets'}</span>
+              <span>
+                {sheetsLoading
+                  ? 'Connecting...'
+                  : sheetsNeedsReconnect
+                  ? 'Reconnect Google Sheets'
+                  : 'Connect Google Sheets'}
+              </span>
             </button>
           ) : (
             <div className="flex items-center gap-1.5">
@@ -708,13 +790,19 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
               <FileSpreadsheet className="w-5 h-5 text-[#0F9D58]" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Google Sheets Integration
                 </h2>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-[#006B3F] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Activepieces Ready
-                </span>
+                {isActivepiecesReady ? (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-[#006B3F] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    Activepieces Ready
+                  </span>
+                ) : sheetsNeedsReconnect ? (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                    Reconnection Needed
+                  </span>
+                ) : null}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Real-time subscriber mirror for your daily personalized email automation. Firebase Firestore remains the primary database.
@@ -723,10 +811,25 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
           </div>
 
           <div className="flex items-center gap-2">
-            {sheetsConfig.isConnected ? (
+            {effectiveConnectionState === 'connected' ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                 <span className="w-2 h-2 rounded-full bg-[#006B3F] dark:bg-emerald-400 animate-pulse" />
                 <span>Connected</span>
+              </span>
+            ) : effectiveConnectionState === 'refreshable' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-50 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+                <span>Auto-Refreshing</span>
+              </span>
+            ) : effectiveConnectionState === 'reauth_required' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>Reconnect Required</span>
+              </span>
+            ) : effectiveConnectionState === 'error' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>Authorization Error</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
@@ -736,6 +839,32 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             )}
           </div>
         </div>
+
+        {/* Expired / Authorization Error Banner with Direct Reconnect */}
+        {sheetsNeedsReconnect && (
+          <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <p className="font-bold text-rose-900 dark:text-rose-200">
+                  Google authorization expired
+                </p>
+                <p className="text-rose-700 dark:text-rose-300 mt-0.5">
+                  {sheetsConfig.authError ||
+                    'Your Google access session has expired and needs to be renewed. Your saved spreadsheet and subscriber records are preserved.'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleConnectGoogleSheets}
+              disabled={sheetsLoading}
+              className="px-4 py-2 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>{sheetsLoading ? 'Reconnecting...' : 'Reconnect Google Sheets'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Test Result Message */}
         {testResult && (
@@ -755,8 +884,8 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
           </div>
         )}
 
-        {/* If Connected: Details and Actions */}
-        {sheetsConfig.isConnected ? (
+        {/* If Connected or Needs Reconnect: Details and Actions */}
+        {sheetsConfig.isConnected || sheetsNeedsReconnect ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Account */}
@@ -767,11 +896,13 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block mt-1" title={sheetsConfig.connectedEmail}>
                   {sheetsConfig.connectedEmail || 'Google Administrator'}
                 </span>
-                <span className={`text-[10px] block mt-0.5 font-medium ${sheetsConfig.autoRefreshReady ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                  {sheetsConfig.autoRefreshReady
+                <span className={`text-[10px] block mt-0.5 font-medium ${sheetsConfig.autoRefreshReady && !sheetsNeedsReconnect ? 'text-emerald-600 dark:text-emerald-400' : sheetsNeedsReconnect ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {sheetsNeedsReconnect
+                    ? 'Authorization expired — reconnect to renew'
+                    : sheetsConfig.autoRefreshReady
                     ? 'Auto-refresh active (offline access)'
-                    : sheetsConfig.tokenStatus === 'expired'
-                    ? 'Session expired — reconnect to renew'
+                    : effectiveConnectionState === 'refreshable'
+                    ? 'Access token refreshing automatically'
                     : 'Short-lived session'}
                 </span>
               </div>
@@ -852,24 +983,36 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             {/* Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={sheetsConfig.spreadsheetId ? handleSyncSubscribers : openSpreadsheetModal}
-                  disabled={sheetsSyncing || sheetsLoading}
-                  className="px-4 py-2 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                  title={sheetsConfig.spreadsheetId ? 'Run full sync between Firestore and Google Sheets' : 'Create or select a destination spreadsheet first'}
-                >
-                  {sheetsConfig.spreadsheetId ? (
-                    <>
-                      <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
-                      <span>{sheetsSyncing ? 'Syncing...' : 'Sync Now'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>Select Spreadsheet</span>
-                    </>
-                  )}
-                </button>
+                {sheetsNeedsReconnect ? (
+                  <button
+                    onClick={handleConnectGoogleSheets}
+                    disabled={sheetsLoading}
+                    className="px-4 py-2 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                    title="Reconnect Google Sheets to renew expired authorization"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>{sheetsLoading ? 'Reconnecting...' : 'Reconnect Google Sheets'}</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={sheetsConfig.spreadsheetId ? handleSyncSubscribers : openSpreadsheetModal}
+                    disabled={sheetsSyncing || sheetsLoading}
+                    className="px-4 py-2 rounded-xl bg-[#0F9D58] hover:bg-[#0B8043] text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                    title={sheetsConfig.spreadsheetId ? 'Run full sync between Firestore and Google Sheets' : 'Create or select a destination spreadsheet first'}
+                  >
+                    {sheetsConfig.spreadsheetId ? (
+                      <>
+                        <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
+                        <span>{sheetsSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Select Spreadsheet</span>
+                      </>
+                    )}
+                  </button>
+                )}
 
                 <button
                   onClick={handleTestConnection}
@@ -1081,15 +1224,15 @@ export const AdminAlertSubscribers: React.FC<AdminAlertSubscribersProps> = ({ on
             </select>
 
             {/* Quick Sheets Sync/Connect in Table Filter Bar */}
-            {!sheetsConfig.isConnected ? (
+            {!isSheetsAuthorized ? (
               <button
                 onClick={handleConnectGoogleSheets}
                 disabled={sheetsLoading}
                 className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#006B3F] dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer"
-                title="Connect Google Sheets"
+                title={sheetsNeedsReconnect ? 'Reconnect Google Sheets' : 'Connect Google Sheets'}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#0F9D58]" />
-                <span>Connect Sheets</span>
+                <span>{sheetsNeedsReconnect ? 'Reconnect Sheets' : 'Connect Sheets'}</span>
               </button>
             ) : (
               <button
