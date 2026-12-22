@@ -302,8 +302,15 @@ export function createGoogleSheetsRouter(options: GoogleSheetsRouterOptions = {}
 
       if (!tokenResp.ok) {
         const errBody = await tokenResp.text().catch(() => '');
-        console.error('[GoogleSheets Callback] Token exchange failed:', errBody);
-        const msg = `Token exchange failed: ${errBody.slice(0, 120)}`;
+        let cleanErr = errBody.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+        try {
+          const parsed = JSON.parse(errBody);
+          if (parsed?.error_description || parsed?.error) {
+            cleanErr = parsed.error_description || parsed.error;
+          }
+        } catch {}
+        console.error('[GoogleSheets Callback] Token exchange failed:', cleanErr);
+        const msg = `Token exchange failed: ${cleanErr}`;
         if (wantsJson) {
           return res.status(400).json({ success: false, error: msg });
         }

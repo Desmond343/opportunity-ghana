@@ -446,7 +446,7 @@ export async function saveGoogleSheetsConfig(
         return { firestoreSynced: true, diskSynced };
       }
       const errText = await resp.text().catch(() => '');
-      return { firestoreSynced: false, diskSynced, error: `Firestore REST (${resp.status}): ${errText.slice(0, 120)}` };
+      return { firestoreSynced: false, diskSynced, error: `Firestore REST: ${parseGoogleApiError(errText, resp.status)}` };
     } catch (err: any) {
       return { firestoreSynced: false, diskSynced, error: err?.message || 'Firestore write error' };
     }

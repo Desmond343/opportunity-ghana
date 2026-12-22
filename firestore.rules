@@ -115,18 +115,34 @@ service cloud.firestore {
           'id', 'userId', 'email', 'phone', 'whatsappEnabled', 'categories', 'regions',
           'frequency', 'status', 'active', 'source', 'consentGiven', 'consentTimestamp',
           'unsubscribeToken', 'unsubscribeUrl', 'lastAlertSentAt', 'lastAlertTitle',
-          'sentOpportunityIds', 'alertsCount', 'unsubscribedAt', 'createdAt', 'updatedAt'
+          'sentOpportunityIds', 'alertsCount', 'unsubscribedAt', 'createdAt', 'updatedAt',
+          'emailVerified', 'emailVerifiedAt', 'verificationTokenHash', 'verificationTokenExpiresAt',
+          'verificationSentAt', 'verificationSendCount', 'verificationWindowStartedAt',
+          'verificationEmailStatus', 'verificationEmailProvider', 'verificationEmailMessageId',
+          'verificationEmailAcceptedAt', 'verificationEmailError'
         ]) &&
         data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
         data.categories is list && data.categories.size() <= 20 &&
         (!data.keys().hasAny(['regions']) || (data.regions is list && data.regions.size() <= 20)) &&
         data.frequency in ['instant', 'daily', 'weekly'] &&
-        data.status in ['active', 'unsubscribed'] &&
+        data.status in ['pending_verification', 'active', 'unsubscribed'] &&
         data.active is bool &&
         data.consentGiven is bool &&
         (!data.keys().hasAny(['source']) || (data.source is string && data.source.size() <= 120)) &&
-        (!data.keys().hasAny(['unsubscribeToken']) || (data.unsubscribeToken is string && data.unsubscribeToken.size() <= 128));
+        (!data.keys().hasAny(['unsubscribeToken']) || (data.unsubscribeToken is string && data.unsubscribeToken.size() <= 128)) &&
+        (!data.keys().hasAny(['emailVerified']) || data.emailVerified is bool) &&
+        (!data.keys().hasAny(['emailVerifiedAt']) || data.emailVerifiedAt == null || data.emailVerifiedAt is string) &&
+        (!data.keys().hasAny(['verificationTokenHash']) || data.verificationTokenHash == null || (data.verificationTokenHash is string && data.verificationTokenHash.size() <= 128)) &&
+        (!data.keys().hasAny(['verificationTokenExpiresAt']) || data.verificationTokenExpiresAt == null || data.verificationTokenExpiresAt is string) &&
+        (!data.keys().hasAny(['verificationSentAt']) || data.verificationSentAt == null || data.verificationSentAt is string) &&
+        (!data.keys().hasAny(['verificationSendCount']) || data.verificationSendCount is int) &&
+        (!data.keys().hasAny(['verificationWindowStartedAt']) || data.verificationWindowStartedAt == null || data.verificationWindowStartedAt is string) &&
+        (!data.keys().hasAny(['verificationEmailStatus']) || data.verificationEmailStatus == null || data.verificationEmailStatus in ['accepted', 'failed', 'unconfigured']) &&
+        (!data.keys().hasAny(['verificationEmailProvider']) || data.verificationEmailProvider == null || (data.verificationEmailProvider is string && data.verificationEmailProvider.size() <= 64)) &&
+        (!data.keys().hasAny(['verificationEmailMessageId']) || data.verificationEmailMessageId == null || (data.verificationEmailMessageId is string && data.verificationEmailMessageId.size() <= 256)) &&
+        (!data.keys().hasAny(['verificationEmailAcceptedAt']) || data.verificationEmailAcceptedAt == null || data.verificationEmailAcceptedAt is string) &&
+        (!data.keys().hasAny(['verificationEmailError']) || data.verificationEmailError == null || (data.verificationEmailError is string && data.verificationEmailError.size() <= 300));
     }
 
     match /alerts/{alertId} {
@@ -134,16 +150,29 @@ service cloud.firestore {
       allow create: if alertId is string && alertId.size() <= 128 &&
         isValidAlertPayload(request.resource.data) &&
         request.resource.data.id == alertId &&
-        request.resource.data.status == 'active' &&
-        request.resource.data.active == true &&
         request.resource.data.consentGiven == true &&
-        (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == null || (isAuthenticated() && request.resource.data.userId == request.auth.uid));
+        (
+          isAdminOrEditor() ||
+          (
+            request.resource.data.status == 'pending_verification' &&
+            request.resource.data.active == false &&
+            request.resource.data.emailVerified == false &&
+            (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == null || (isAuthenticated() && request.resource.data.userId == request.auth.uid))
+          )
+        );
       allow update: if isAuthenticated() && isValidAlertPayload(request.resource.data) && (
         isAdminOrEditor() ||
         (resource.data.userId == request.auth.uid &&
          request.resource.data.userId == resource.data.userId &&
          request.resource.data.createdAt == resource.data.createdAt &&
-         request.resource.data.email == resource.data.email)
+         request.resource.data.email == resource.data.email &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'emailVerified', 'emailVerifiedAt', 'verificationTokenHash', 'verificationTokenExpiresAt',
+           'verificationSentAt', 'verificationSendCount', 'verificationWindowStartedAt',
+           'verificationEmailStatus', 'verificationEmailProvider', 'verificationEmailMessageId',
+           'verificationEmailAcceptedAt', 'verificationEmailError'
+         ]) &&
+         (resource.data.status != 'pending_verification' || request.resource.data.status == 'pending_verification'))
       );
       allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdminOrEditor());
     }

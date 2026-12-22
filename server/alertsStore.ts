@@ -777,7 +777,14 @@ export class AlertsStore {
           return { ok: true, driver: 'firestore-rest-auth' };
         }
         const errText = await patchResp.text().catch(() => '');
-        console.warn('[AlertsStore] Firestore REST auth write status:', patchResp.status, errText.slice(0, 200));
+        let summary = errText.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed?.error?.message) {
+            summary = `${parsed.error.status ? `${parsed.error.status}: ` : ''}${parsed.error.message}`;
+          }
+        } catch {}
+        console.warn('[AlertsStore] Firestore REST auth write status:', patchResp.status, summary);
       } catch (err: any) {
         console.warn('[AlertsStore] Firestore REST auth write error:', err?.message || err);
       }
