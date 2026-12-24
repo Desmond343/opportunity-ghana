@@ -10,6 +10,7 @@ import { VERIFIED_REAL_JOBS_AND_INTERNSHIPS } from '../data/verifiedJobsAndInter
 import { VERIFIED_REAL_COMPETITIONS } from '../data/verifiedCompetitions';
 import { VERIFIED_EXPANDED_OPPORTUNITIES } from '../data/verifiedExpandedOpportunities';
 import { GLOBAL_OPPORTUNITIES } from '../data/globalOpportunities';
+import { getDetailedOverview } from '../data/detailedOverviews';
 import { InstitutionsService } from './institutionsService';
 import { Institution } from '../types/institution';
 import { ensureUniqueOpportunityImages } from '../utils/cardBackgrounds';
@@ -252,12 +253,18 @@ for (const v of ALL_VERIFIED_INITIAL_OPPORTUNITIES) {
   if (v.slug) VERIFIED_BY_SLUG_MAP.set(v.slug, v);
 }
 
+function attachDetailedOverview(opp: Opportunity, fallbackId?: string): Opportunity {
+  if (opp.detailedOverview && opp.detailedOverview.trim().length > 0) return opp;
+  const detailed = getDetailedOverview(opp.id) || getDetailedOverview(fallbackId);
+  return detailed ? { ...opp, detailedOverview: detailed } : opp;
+}
+
 function overlayVerifiedLifecycle(opp: Opportunity): Opportunity {
   const verified = VERIFIED_BY_ID_MAP.get(opp.id) || (opp.slug ? VERIFIED_BY_SLUG_MAP.get(opp.slug) : undefined);
-  if (!verified) return opp;
+  if (!verified) return attachDetailedOverview(opp);
 
   const curatedIsClosed = verified.status === 'closed';
-  return {
+  return attachDetailedOverview({
     ...opp,
     deadline: verified.deadline,
     openingDate: verified.openingDate ?? opp.openingDate,
@@ -271,7 +278,7 @@ function overlayVerifiedLifecycle(opp: Opportunity): Opportunity {
     closedAt: verified.closedAt ?? opp.closedAt,
     status: curatedIsClosed ? 'closed' : (opp.status === 'archived' || opp.status === 'draft' ? opp.status : verified.status),
     verificationStatus: curatedIsClosed ? 'closed' : (opp.status === 'archived' || opp.status === 'draft' ? opp.verificationStatus : verified.verificationStatus)
-  };
+  }, verified.id);
 }
 
 function syncWithDeadlineAutomation(opp: Opportunity): Opportunity {
@@ -315,20 +322,21 @@ function getStoredOpportunities(): Opportunity[] {
               o.slug === verified.slug
             );
             if (existingIdx >= 0) {
-              // Update fields with freshest verified data
-              cleaned[existingIdx] = {
+              // Update fields with freshest verified data while preserving custom admin detailedOverview
+              cleaned[existingIdx] = attachDetailedOverview({
                 ...cleaned[existingIdx],
                 ...verified,
+                detailedOverview: cleaned[existingIdx].detailedOverview || verified.detailedOverview,
                 views: cleaned[existingIdx].views || 0,
                 saves: cleaned[existingIdx].saves || 0
-              };
+              });
             } else {
-              cleaned.push(verified);
+              cleaned.push(attachDetailedOverview(verified));
             }
           }
 
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(cleaned));
-          return ensureUniqueOpportunityImages(cleaned.map(syncWithDeadlineAutomation));
+          return ensureUniqueOpportunityImages(cleaned.map(o => attachDetailedOverview(syncWithDeadlineAutomation(o))));
         }
       }
     }
@@ -337,7 +345,9 @@ function getStoredOpportunities(): Opportunity[] {
   }
 
   // Initial populate with verified real scholarships, jobs, internships, and competitions
-  const initial = ensureUniqueOpportunityImages(ALL_VERIFIED_INITIAL_OPPORTUNITIES.map(syncWithDeadlineAutomation));
+  const initial = ensureUniqueOpportunityImages(
+    ALL_VERIFIED_INITIAL_OPPORTUNITIES.map(o => attachDetailedOverview(syncWithDeadlineAutomation(o)))
+  );
   saveStoredOpportunities(initial);
   return initial;
 }
@@ -406,7 +416,7 @@ export const OpportunitiesService = {
           // Merge in any missing verified opportunities (scholarships, jobs, internships, competitions, expanded)
           for (const verified of ALL_VERIFIED_INITIAL_OPPORTUNITIES) {
             if (!results.some((r: Opportunity) => r.id === verified.id || r.slug === verified.slug)) {
-              results.push(syncWithDeadlineAutomation(verified));
+              results.push(attachDetailedOverview(syncWithDeadlineAutomation(verified)));
               setDoc(doc(db, 'opportunities', verified.id), verified, { merge: true }).catch(() => {});
             }
           }

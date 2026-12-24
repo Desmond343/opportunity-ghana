@@ -52,6 +52,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
   const [subcategory, setSubcategory] = useState('');
   const [opportunityType, setOpportunityType] = useState('Full-time');
   const [description, setDescription] = useState('');
+  const [detailedOverview, setDetailedOverview] = useState('');
 
   // Eligibility
   const [educationLevel, setEducationLevel] = useState('Undergraduate (Bachelor)');
@@ -111,6 +112,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       setSubcategory(opportunityToEdit.subcategory || '');
       setOpportunityType(opportunityToEdit.opportunityType || 'Full-time');
       setDescription(opportunityToEdit.description || '');
+      setDetailedOverview(opportunityToEdit.detailedOverview || '');
 
       setCurrentImageUrl(opportunityToEdit.imageUrl);
       setCurrentImagePath(opportunityToEdit.imagePath);
@@ -168,6 +170,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       setSubcategory('');
       setOpportunityType('Full-time');
       setDescription('');
+      setDetailedOverview('');
 
       setCurrentImageUrl(undefined);
       setCurrentImagePath(undefined);
@@ -253,6 +256,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       title: title.trim(),
       slug: generatedSlug,
       description: description.trim() || 'No description provided.',
+      detailedOverview: detailedOverview.trim() || undefined,
       organizationId: opportunityToEdit?.organizationId || 'org_manual',
       organizationName: organizationName.trim() || 'Institution to be confirmed',
       category,
@@ -582,6 +586,22 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       placeholder="Provide full description of the opportunity, rotational plan, eligibility details, and application instructions..."
                       className="w-full p-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden leading-relaxed"
                     />
+                  </div>
+
+                  <div className="space-y-1 md:col-span-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      Detailed Overview (About the Opportunity)
+                    </label>
+                    <textarea
+                      rows={8}
+                      value={detailedOverview}
+                      onChange={(e) => setDetailedOverview(e.target.value)}
+                      placeholder="Optional long-form narrative shown in the 01 / Overview – About the Opportunity section. Start a line with ## Heading (separated by a blank line) to add mini-subheadings. Leave blank to fall back to the short description above."
+                      className="w-full p-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-emerald-600 outline-hidden leading-relaxed"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Displayed only in “01 / Overview – About the Opportunity”. Cards, hero leads, search snippets, and email alerts continue to use the short description above.
+                    </p>
                   </div>
 
                   {/* Resource/Opportunity Photo Upload Section */}

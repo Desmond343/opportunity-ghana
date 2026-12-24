@@ -966,7 +966,7 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
             </div>
 
             <div className="prose-like text-[15px] sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
-              <EditorialParagraphs text={opportunity.description} />
+              <EditorialParagraphs text={opportunity.detailedOverview || opportunity.description} />
             </div>
 
             {opportunity.fundingDetails && (

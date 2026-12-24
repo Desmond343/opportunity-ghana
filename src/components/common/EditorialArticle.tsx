@@ -58,11 +58,27 @@ export const EditorialParagraphs: React.FC<EditorialParagraphsProps> = ({
 
   return (
     <div className={`editorial-prose ${className}`}>
-      {paragraphs.map((paragraph, index) => (
-        <p key={index} className={`editorial-p ${paragraphClassName}`}>
-          {renderParagraphContent(paragraph)}
-        </p>
-      ))}
+      {paragraphs.map((paragraph, index) => {
+        if (/^##\s+/.test(paragraph) && !paragraph.includes('\n')) {
+          const headingText = paragraph.replace(/^##\s+/, '').trim();
+          return (
+            <h3
+              key={index}
+              className={`text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-tight ${
+                index === 0 ? 'mt-0 mb-2' : 'mt-6 mb-2'
+              }`}
+            >
+              {headingText}
+            </h3>
+          );
+        }
+
+        return (
+          <p key={index} className={`editorial-p ${paragraphClassName}`}>
+            {renderParagraphContent(paragraph)}
+          </p>
+        );
+      })}
     </div>
   );
 };

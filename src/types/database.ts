@@ -60,6 +60,7 @@ export interface Opportunity {
   title: string;
   slug: string;
   description: string;
+  detailedOverview?: string;
   organizationId: string;
   organizationName?: string;
   organizationLogo?: string;
