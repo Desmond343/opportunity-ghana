@@ -182,19 +182,26 @@ export async function createFeedbackInFirestore(
   // 2. Firestore REST API using existing Firebase config (works for authenticated users and guests per firestore.rules)
   const restBase = getFirestoreBaseRestUrl();
   const { apiKey } = readAppletConfig();
-  const payload = toFirestoreFields({
+  const docData: Record<string, any> = {
     id: record.id,
     category: record.category,
     subject: record.subject,
     message: record.message,
-    affectedPage: record.affectedPage ?? null,
-    email: record.email ?? null,
-    userId: record.userId ?? null,
     status: 'new',
     adminNotes: '',
     createdAt: record.createdAt,
     updatedAt: record.updatedAt
-  });
+  };
+  if (record.affectedPage !== null && record.affectedPage !== undefined && record.affectedPage !== '') {
+    docData.affectedPage = record.affectedPage;
+  }
+  if (record.email !== null && record.email !== undefined && record.email !== '') {
+    docData.email = record.email;
+  }
+  if (record.userId !== null && record.userId !== undefined && record.userId !== '') {
+    docData.userId = record.userId;
+  }
+  const payload = toFirestoreFields(docData);
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   let url = `${restBase}/${COLLECTION}?documentId=${encodeURIComponent(record.id)}`;
@@ -218,7 +225,16 @@ export async function createFeedbackInFirestore(
     }
     const errText = await resp.text().catch(() => '');
     const msg = parseFsError(errText, resp.status);
-    console.warn('[FeedbackStore] Firestore REST create failed:', resp.status, msg);
+    if (resp.status === 403) {
+      console.warn(
+        '[FeedbackStore] Firestore REST create failed:',
+        resp.status,
+        msg,
+        '(Verify firestore.rules for /user_feedback is published to the live database.)'
+      );
+    } else {
+      console.warn('[FeedbackStore] Firestore REST create failed:', resp.status, msg);
+    }
     return { ok: false, driver: 'firestore-rest', error: msg };
   } catch (err: any) {
     const msg = err?.message || 'Failed to reach Firestore';
