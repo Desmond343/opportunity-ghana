@@ -202,6 +202,37 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "title", "slug", "personName", "opportunityBenefitedFrom", "institutionOrCareerInfo", "storyContent", "status"]
+    },
+    "user_feedback": {
+      "title": "UserFeedback",
+      "description": "User-submitted feedback, experience notes, improvement suggestions, and problem reports",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "General Feedback",
+            "Share My Experience",
+            "Suggest an Improvement",
+            "Report a Problem",
+            "Website Bug or Technical Issue",
+            "Other"
+          ]
+        },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 4000 },
+        "affectedPage": { "type": "string", "maxLength": 250 },
+        "email": { "type": "string", "maxLength": 254 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["new", "under_review", "resolved", "closed"] },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "reviewedBy": { "type": "string", "maxLength": 254 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "category", "subject", "message", "status", "adminNotes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -236,6 +267,10 @@
     "/success_stories/{storyId}": {
       "schema": "success_stories",
       "description": "Admin-controlled alumnus success stories"
+    },
+    "/user_feedback/{feedbackId}": {
+      "schema": "user_feedback",
+      "description": "User feedback and problem reports (admin/editor read and manage only)"
     }
   }
 }

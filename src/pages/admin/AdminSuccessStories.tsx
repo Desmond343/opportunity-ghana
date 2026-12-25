@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SuccessStory, SuccessStoryStatus, SuccessStoryMetrics } from '../../types/database';
 import { SuccessStoriesService } from '../../services/successStoriesService';
 import { useAuth } from '../../services/authContext';
+import { CloudflareR2Service } from '../../services/cloudflareR2Service';
 import {
   Award,
   Plus,
@@ -155,32 +156,20 @@ export const AdminSuccessStories: React.FC<AdminSuccessStoriesProps> = ({ onNavi
 
     try {
       setUploadingImage(true);
-      const data = new FormData();
-      data.append('file', file);
-      data.append('entityType', 'public');
-      data.append('entityId', `story_${Date.now()}`);
-
       const token = await getIdToken().catch(() => null);
-
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: data
+      const res = await CloudflareR2Service.uploadAdminImage({
+        entityType: 'stories',
+        entityId: `story_${Date.now()}`,
+        file,
+        token
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.imageUrl) {
-          setFormData(prev => ({ ...prev, storytellerAvatar: json.imageUrl }));
-          showNotification('Photo uploaded successfully!');
-        }
-      } else {
-        showNotification('Failed to upload photo. Please check image format.', 'error');
+      if (res.imageUrl) {
+        setFormData(prev => ({ ...prev, storytellerAvatar: res.imageUrl! }));
+        showNotification('Photo uploaded to Cloudflare R2 successfully!');
       }
-    } catch {
-      showNotification('Network error while uploading photo.', 'error');
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to upload photo. Please check image format.', 'error');
     } finally {
       setUploadingImage(false);
     }

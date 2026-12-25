@@ -1,9 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../services/authContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ResourcesService } from '../services/resourcesService';
 import { OpportunitiesService } from '../services/opportunitiesService';
 import { SavedService } from '../services/savedService';
+import {
+  CloudflareR2Service,
+  validateR2ImageFile,
+  isR2StorageKey
+} from '../services/cloudflareR2Service';
+import { optimizeImageFile } from '../utils/imageOptimizer';
+import { GHANA_REGIONS, EDUCATION_LEVELS } from '../data/categories';
 import { Resource, Opportunity } from '../types/database';
 import {
   User as UserIcon,
@@ -23,7 +30,14 @@ import {
   XCircle,
   AlertCircle,
   Bookmark,
-  ArrowRight
+  ArrowRight,
+  Camera,
+  Loader2,
+  Trash2,
+  RotateCw,
+  Edit3,
+  Check,
+  X
 } from 'lucide-react';
 
 interface ProfilePageProps {
@@ -31,13 +45,49 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
-  const { currentUser, logout, isFirebaseActive, isAdmin, isEditorOrAdmin } = useAuth();
+  const { currentUser, logout, updateCurrentUserProfile, isFirebaseActive, isAdmin, isEditorOrAdmin } = useAuth();
   const { isInstalled, isInstallable, isIOS, install } = usePWAInstall();
 
   const [mySubmissions, setMySubmissions] = useState<Resource[]>([]);
   const [myOpportunities, setMyOpportunities] = useState<Opportunity[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
   const [savedCount, setSavedCount] = useState<number>(() => SavedService.getSavedIds().length);
+
+  // Profile picture upload state
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [lastSelectedPhoto, setLastSelectedPhoto] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [photoUploadProgress, setPhotoUploadProgress] = useState<number | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoRemoving, setPhotoRemoving] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoSuccess, setPhotoSuccess] = useState<string | null>(null);
+
+  // Inline Edit Profile state
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    region: '',
+    educationLevel: '',
+    university: '',
+    course: ''
+  });
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [currentUser?.photoURL]);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
 
   useEffect(() => {
     setSavedCount(SavedService.getSavedIds().length);
@@ -63,6 +113,170 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
         .finally(() => setLoadingSubmissions(false));
     }
   }, [currentUser]);
+
+  const performPhotoUpload = async (fileToUpload: File) => {
+    if (!currentUser) return;
+    setPhotoError(null);
+    setPhotoSuccess(null);
+    setPhotoUploading(true);
+    setPhotoUploadProgress(5);
+
+    const previousKey = currentUser.photoStorageKey;
+
+    try {
+      const result = await CloudflareR2Service.uploadProfilePicture(fileToUpload, {
+        previousKey: previousKey && isR2StorageKey(previousKey) ? previousKey : undefined,
+        onProgress: (percent) => setPhotoUploadProgress(percent)
+      });
+
+      const nextPhotoUrl = result.imageUrl || result.publicUrl;
+      if (!nextPhotoUrl) {
+        throw new Error('Upload succeeded but no image URL was returned.');
+      }
+
+      await updateCurrentUserProfile({
+        photoURL: nextPhotoUrl,
+        photoStorageKey: result.storageKey
+      });
+
+      // Clean up the replaced R2 image only after Firestore update succeeds
+      if (previousKey && previousKey !== result.storageKey && isR2StorageKey(previousKey)) {
+        CloudflareR2Service.deleteImage(previousKey).catch((err) => {
+          console.debug('Previous profile photo cleanup notice:', err);
+        });
+      }
+
+      if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+      setPhotoPreviewUrl(null);
+      setLastSelectedPhoto(null);
+      setAvatarLoadFailed(false);
+      setPhotoSuccess('Profile picture updated successfully.');
+      setTimeout(() => setPhotoSuccess(null), 5000);
+    } catch (err: any) {
+      setPhotoError(err?.message || 'Unable to upload profile picture. Please try again.');
+    } finally {
+      setPhotoUploading(false);
+      setPhotoUploadProgress(null);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setPhotoError(null);
+    setPhotoSuccess(null);
+
+    const validation = validateR2ImageFile(file);
+    if (!validation.valid) {
+      setPhotoError(validation.error || 'Please choose a valid JPG, PNG, or WebP image under 5 MB.');
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
+
+    let uploadReadyFile = file;
+    let previewUrl: string | null = null;
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 800,
+        maxHeight: 800,
+        quality: 0.85,
+        convertToWebP: true
+      });
+      uploadReadyFile = optimized.file;
+      previewUrl = optimized.previewUrl;
+    } catch {
+      previewUrl = URL.createObjectURL(file);
+    }
+
+    if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoPreviewUrl(previewUrl);
+    setLastSelectedPhoto(uploadReadyFile);
+    await performPhotoUpload(uploadReadyFile);
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!currentUser || !currentUser.photoURL) return;
+    setPhotoError(null);
+    setPhotoSuccess(null);
+    setPhotoRemoving(true);
+
+    const oldKey = currentUser.photoStorageKey;
+    try {
+      await updateCurrentUserProfile({
+        photoURL: '',
+        photoStorageKey: ''
+      });
+      if (oldKey && isR2StorageKey(oldKey)) {
+        CloudflareR2Service.deleteImage(oldKey).catch((err) => {
+          console.debug('Removed profile photo cleanup notice:', err);
+        });
+      }
+      if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+      setPhotoPreviewUrl(null);
+      setLastSelectedPhoto(null);
+      setAvatarLoadFailed(false);
+      setPhotoSuccess('Profile picture removed.');
+      setTimeout(() => setPhotoSuccess(null), 4000);
+    } catch (err: any) {
+      setPhotoError(err?.message || 'Unable to remove profile picture right now.');
+    } finally {
+      setPhotoRemoving(false);
+    }
+  };
+
+  const handleStartEditProfile = () => {
+    if (!currentUser) return;
+    setProfileError(null);
+    setProfileSuccess(null);
+    setProfileForm({
+      name: currentUser.name || '',
+      region: currentUser.region || '',
+      educationLevel: currentUser.educationLevel || '',
+      university: currentUser.university || '',
+      course: currentUser.course || ''
+    });
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const trimmedName = profileForm.name.trim();
+    if (!trimmedName) {
+      setProfileError('Display name cannot be empty.');
+      return;
+    }
+
+    setProfileSaving(true);
+    setProfileError(null);
+    setProfileSuccess(null);
+    try {
+      await updateCurrentUserProfile({
+        name: trimmedName,
+        region: profileForm.region.trim() || undefined,
+        educationLevel: profileForm.educationLevel.trim() || undefined,
+        university: profileForm.university.trim() || undefined,
+        course: profileForm.course.trim() || undefined
+      });
+      setIsEditingProfile(false);
+      setProfileSuccess('Profile details updated.');
+      setTimeout(() => setProfileSuccess(null), 4000);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Could not save your profile changes. Please try again.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   if (!currentUser) {
     return (
@@ -94,58 +308,305 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
     );
   }
 
+  const displayedAvatarUrl = photoPreviewUrl || (!avatarLoadFailed && currentUser.photoURL ? currentUser.photoURL : null);
+
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12 space-y-8">
       {/* Profile Header Card */}
       <div className="bg-white dark:bg-[#141B29] rounded-3xl p-6 sm:p-8 border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-6 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-700 text-white flex items-center justify-center text-xl font-bold shadow-xs">
-              {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
+            {/* Avatar with upload trigger */}
+            <div className="relative group shrink-0">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-700 text-white flex items-center justify-center text-xl font-bold shadow-xs overflow-hidden border border-emerald-200/60 dark:border-emerald-800/60">
+                {displayedAvatarUrl ? (
+                  <img
+                    src={displayedAvatarUrl}
+                    alt={currentUser.name || 'Profile picture'}
+                    className="w-full h-full object-cover"
+                    onError={() => setAvatarLoadFailed(true)}
+                  />
+                ) : (
+                  <span>{currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={photoUploading || photoRemoving}
+                title={currentUser.photoURL ? 'Change profile picture' : 'Upload profile picture'}
+                aria-label={currentUser.photoURL ? 'Change profile picture' : 'Upload profile picture'}
+                className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300 shadow-xs flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {photoUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-400" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handlePhotoFileChange}
+                className="hidden"
+                aria-hidden="true"
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{currentUser.name}</h1>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">{currentUser.name}</h1>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
                   {currentUser.role}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{currentUser.email}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{currentUser.email}</p>
+
+              {/* Profile picture action links */}
+              <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={photoUploading || photoRemoving}
+                  className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  {photoUploading
+                    ? `Uploading${photoUploadProgress !== null ? ` (${photoUploadProgress}%)` : '...'}`
+                    : currentUser.photoURL
+                      ? 'Change Photo'
+                      : 'Upload Photo'}
+                </button>
+                {currentUser.photoURL && !photoUploading && (
+                  <button
+                    type="button"
+                    onClick={handleRemovePhoto}
+                    disabled={photoRemoving}
+                    className="inline-flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    {photoRemoving ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3 h-3" />
+                    )}
+                    <span>{photoRemoving ? 'Removing...' : 'Remove'}</span>
+                  </button>
+                )}
+                <span className="text-slate-400 dark:text-slate-500">JPG, PNG, or WebP (max 5 MB)</span>
+              </div>
             </div>
           </div>
 
-          <button
-            onClick={() => logout()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold transition-colors self-start sm:self-auto cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {!isEditingProfile && (
+              <button
+                type="button"
+                onClick={handleStartEditProfile}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
+            )}
+            <button
+              onClick={() => logout()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
 
-        {/* User Details Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
-          <div>
-            <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-              Ghana Region
-            </span>
-            <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.region || 'Greater Accra'}</p>
+        {/* Upload progress bar */}
+        {photoUploading && photoUploadProgress !== null && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              <span>Uploading profile picture...</span>
+              <span>{photoUploadProgress}%</span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 transition-all duration-150"
+                style={{ width: `${Math.min(100, Math.max(5, photoUploadProgress))}%` }}
+              />
+            </div>
           </div>
-          <div>
-            <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium flex items-center gap-1">
-              <GraduationCap className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-              Education Status
-            </span>
-            <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.educationLevel || 'Undergraduate'}</p>
+        )}
+
+        {/* Upload status messages */}
+        {photoSuccess && (
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{photoSuccess}</span>
           </div>
-          <div>
-            <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium">
-              Course / Field of Study
-            </span>
-            <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.course || 'Not specified'}</p>
+        )}
+
+        {photoError && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-300">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <span>{photoError}</span>
+            </div>
+            {lastSelectedPhoto && !photoUploading && (
+              <button
+                type="button"
+                onClick={() => performPhotoUpload(lastSelectedPhoto)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold text-[11px] hover:bg-rose-100/60 cursor-pointer shrink-0 self-start sm:self-auto"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            )}
           </div>
-        </div>
+        )}
+
+        {profileSuccess && (
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{profileSuccess}</span>
+          </div>
+        )}
+
+        {/* User Details Grid or Inline Edit Form */}
+        {isEditingProfile ? (
+          <form onSubmit={handleSaveProfile} className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            {profileError && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{profileError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.name}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, name: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block">Ghana Region</label>
+                <select
+                  value={profileForm.region}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, region: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                >
+                  <option value="">Select region</option>
+                  {GHANA_REGIONS.filter((r) => r !== 'All Ghana' && r !== 'Remote / Online').map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block">Education Status</label>
+                <select
+                  value={profileForm.educationLevel}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, educationLevel: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                >
+                  <option value="">Select education level</option>
+                  {EDUCATION_LEVELS.filter((lvl) => lvl !== 'All Education Levels').map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block">Institution / University</label>
+                <input
+                  type="text"
+                  value={profileForm.university}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, university: e.target.value }))}
+                  placeholder="e.g. University of Ghana"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block">Course / Field of Study</label>
+                <input
+                  type="text"
+                  value={profileForm.course}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, course: e.target.value }))}
+                  placeholder="e.g. Computer Science, Medicine, Economics"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={profileSaving}
+                onClick={() => {
+                  setIsEditingProfile(false);
+                  setProfileError(null);
+                }}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+              <button
+                type="submit"
+                disabled={profileSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                {profileSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save Changes</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <div>
+              <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                Ghana Region
+              </span>
+              <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.region || 'Not specified'}</p>
+            </div>
+            <div>
+              <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium flex items-center gap-1">
+                <GraduationCap className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                Education Status
+              </span>
+              <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.educationLevel || 'Not specified'}</p>
+            </div>
+            <div>
+              <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium">
+                Institution
+              </span>
+              <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.university || 'Not specified'}</p>
+            </div>
+            <div>
+              <span className="text-slate-400 dark:text-slate-500 block mb-0.5 font-medium">
+                Course / Field of Study
+              </span>
+              <p className="font-medium text-slate-800 dark:text-slate-200">{currentUser.course || 'Not specified'}</p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Saved Opportunities Quick Access */}

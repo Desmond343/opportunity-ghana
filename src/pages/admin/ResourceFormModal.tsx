@@ -97,8 +97,8 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
       setLocation(resourceToEdit.location || 'Online');
       setDuration(resourceToEdit.duration || '');
 
-      setCurrentImageUrl(resourceToEdit.imageUrl);
-      setCurrentImagePath(resourceToEdit.imagePath);
+      setCurrentImageUrl(resourceToEdit.approvedImageUrl || resourceToEdit.imageUrl);
+      setCurrentImagePath(resourceToEdit.imageStorageKey || resourceToEdit.imagePath);
       setSelectedImageFile(null);
       setIsImageRemoved(false);
       setUploadProgress(null);
@@ -245,9 +245,13 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
             selectedImageFile,
             (pct) => setUploadProgress(pct)
           );
-          newUploadedPath = uploadRes.imagePath;
+          newUploadedPath = uploadRes.storageKey;
           finalResource.imageUrl = uploadRes.imageUrl;
-          finalResource.imagePath = uploadRes.imagePath;
+          finalResource.approvedImageUrl = uploadRes.imageUrl;
+          finalResource.imagePath = uploadRes.storageKey;
+          finalResource.imageStorageKey = uploadRes.storageKey;
+          finalResource.imageUploadedAt = uploadRes.uploadedAt;
+          finalResource.pendingImageKey = undefined;
         } catch (imgErr: any) {
           console.error('[Resource Form Image Upload Error]', imgErr);
           setUploadError(imgErr?.message || 'Image upload failed. Please check file format and try again.');
@@ -255,7 +259,9 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
         }
       } else if (isImageRemoved) {
         finalResource.imageUrl = undefined;
+        finalResource.approvedImageUrl = undefined;
         finalResource.imagePath = undefined;
+        finalResource.imageStorageKey = undefined;
       }
 
       try {
@@ -263,7 +269,7 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
       } catch (saveErr: any) {
         console.error('[Resource Form Save Error]', saveErr);
         if (newUploadedPath) {
-          await FirebaseStorageService.deleteFile(newUploadedPath);
+          await FirebaseStorageService.deleteFile(newUploadedPath).catch(() => {});
         }
         setUploadError(saveErr?.message || 'The resource could not be saved. Please check required fields and try again.');
         return;
@@ -271,16 +277,16 @@ export const ResourceFormModal: React.FC<ResourceFormModalProps> = ({
 
       // Clean up previous image if replaced or removed
       if (selectedImageFile && currentImagePath && currentImagePath !== newUploadedPath) {
-        await FirebaseStorageService.deleteFile(currentImagePath);
+        await FirebaseStorageService.deleteFile(currentImagePath).catch(() => {});
       } else if (isImageRemoved && currentImagePath) {
-        await FirebaseStorageService.deleteFile(currentImagePath);
+        await FirebaseStorageService.deleteFile(currentImagePath).catch(() => {});
       }
 
       onClose();
     } catch (err: any) {
       console.error('[Resource Save Error]', err);
       if (newUploadedPath) {
-        await FirebaseStorageService.deleteFile(newUploadedPath);
+        await FirebaseStorageService.deleteFile(newUploadedPath).catch(() => {});
       }
       setUploadError(err.message || 'The resource could not be published. Please try again.');
     } finally {

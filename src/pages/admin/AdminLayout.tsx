@@ -19,9 +19,11 @@ import {
   Lock,
   GraduationCap,
   Award,
-  Mail
+  Mail,
+  MessageSquare
 } from 'lucide-react';
 import { ErrorBoundary } from '../../components/common/ErrorBoundary';
+import { FeedbackService } from '../../services/feedbackService';
 
 interface AdminLayoutProps {
   currentPath: string;
@@ -30,10 +32,11 @@ interface AdminLayoutProps {
 }
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigate, children }) => {
-  const { currentUser, firebaseUser, claims, isAdmin, isEditorOrAdmin, refreshClaims, authInitialized } = useAuth();
+  const { currentUser, firebaseUser, claims, isAdmin, isEditorOrAdmin, refreshClaims, authInitialized, getIdToken } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [newFeedbackCount, setNewFeedbackCount] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -42,10 +45,20 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
         if (isMounted) setPendingCount(m.pendingSubmissionsCount);
       })
       .catch(() => {});
+
+    if (isEditorOrAdmin) {
+      getIdToken()
+        .then((token) => (token ? FeedbackService.listAdminFeedback({}, token) : null))
+        .then((res) => {
+          if (isMounted && res) setNewFeedbackCount(res.metrics.new);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       isMounted = false;
     };
-  }, [currentPath]);
+  }, [currentPath, isEditorOrAdmin, getIdToken]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -77,6 +90,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
     { label: 'Skills', path: '/admin/skills', icon: Sparkles },
     { label: 'Submissions', path: '/admin/submissions', icon: Inbox },
     { label: 'Reports', path: '/admin/reports', icon: AlertTriangle },
+    { label: 'User Feedback', path: '/admin/feedback', icon: MessageSquare },
     { label: 'Users', path: '/admin/users', icon: Users },
     { label: 'Settings & Diagnostics', path: '/admin/settings', icon: Settings }
   ];
@@ -258,6 +272,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
                   {item.path === '/admin/submissions' && pendingCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-slate-950 shadow-2xs">
                       {pendingCount}
+                    </span>
+                  )}
+                  {item.path === '/admin/feedback' && newFeedbackCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#006B3F] text-white shadow-2xs">
+                      {newFeedbackCount}
                     </span>
                   )}
                 </button>

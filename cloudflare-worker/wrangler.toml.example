@@ -1,0 +1,17 @@
+name = "opportunity-ghana-uploads"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[r2_buckets]]
+binding = "PUBLIC_MEDIA"
+bucket_name = "og-public-media"
+
+[[r2_buckets]]
+binding = "PENDING_MEDIA"
+bucket_name = "og-pending-uploads"
+
+[vars]
+FIREBASE_PROJECT_ID = "opportunity-ghana"
+# Replace with your R2 custom domain or enabled r2.dev public URL for og-public-media (NEVER og-pending-uploads!)
+PUBLIC_MEDIA_BASE_URL = "https://media.opportunityghana.site"
+ALLOWED_ORIGINS = "https://www.opportunityghana.site,https://opportunityghana.site,http://localhost:3000"

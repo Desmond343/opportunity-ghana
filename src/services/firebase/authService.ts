@@ -490,6 +490,30 @@ export const FirebaseAuthService = {
     return null;
   },
 
+  /**
+   * Safely merges profile updates (e.g. photoURL, photoStorageKey, name, region, educationLevel)
+   * without overwriting unrelated fields or touching the privileged 'role' field.
+   */
+  async updateUserProfile(
+    uid: string,
+    updates: Partial<Omit<User, 'id' | 'role' | 'email' | 'createdAt'>>
+  ): Promise<string> {
+    if (!db || !uid) {
+      throw new Error('Database service is not ready. Please try again in a moment.');
+    }
+    const { role: _ignoredRole, id: _ignoredId, ...safeUpdates } = updates as Partial<User>;
+    const updatedAt = new Date().toISOString();
+    await withTimeout(
+      setDoc(
+        doc(db, 'users', uid),
+        sanitizeForFirestore({ ...safeUpdates, updatedAt }),
+        { merge: true }
+      ),
+      8000
+    );
+    return updatedAt;
+  },
+
   getCachedSheetsAccessToken(): string | null {
     if (!cachedSheetsAccessToken) return null;
     if (cachedSheetsTokenExpiresAt > 0 && Date.now() > cachedSheetsTokenExpiresAt) {

@@ -20,6 +20,7 @@ interface AuthContextType {
   confirmPasswordReset: (code: string, newPass: string) => Promise<void>;
   refreshClaims: () => Promise<boolean>;
   getIdToken: (forceRefresh?: boolean) => Promise<string | null>;
+  updateCurrentUserProfile: (updates: Partial<Omit<User, 'id' | 'role' | 'email' | 'createdAt'>>) => Promise<void>;
   isAdmin: boolean;
   isEditorOrAdmin: boolean;
 }
@@ -375,6 +376,28 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return await FirebaseAuthService.confirmPasswordReset(code, newPass);
   }, []);
 
+  const updateCurrentUserProfile = useCallback(
+    async (updates: Partial<Omit<User, 'id' | 'role' | 'email' | 'createdAt'>>) => {
+      const authInstance = FirebaseAuthService.getAuthInstance();
+      const uid = authInstance?.currentUser?.uid || currentUser?.id;
+      if (!uid) {
+        throw new Error('You must be signed in to update your profile.');
+      }
+      const { role: _ignoredRole, id: _ignoredId, ...safeUpdates } = updates as Partial<User>;
+      const updatedAt = await FirebaseAuthService.updateUserProfile(uid, safeUpdates);
+      setCurrentUser((prev) =>
+        prev && prev.id === uid
+          ? {
+              ...prev,
+              ...safeUpdates,
+              updatedAt
+            }
+          : prev
+      );
+    },
+    [currentUser?.id]
+  );
+
   // Authoritative authorization: Evaluated from Firebase Auth custom claims and verified role
   const isAdmin = Boolean(
     claims.admin === true ||
@@ -408,6 +431,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         confirmPasswordReset,
         refreshClaims,
         getIdToken,
+        updateCurrentUserProfile,
         isAdmin,
         isEditorOrAdmin
       }}

@@ -181,5 +181,45 @@ service cloud.firestore {
     match /settings/{docId} {
       allow read, write: if isAdmin();
     }
+
+    // 16. User Feedback & Problem Reports: Guests and signed-in users can create validated
+    // submissions with status 'new' and empty adminNotes; strictly admin/editor can read, update, or delete.
+    function isValidFeedbackPayload(data) {
+      return data.keys().hasAll(['id', 'category', 'subject', 'message', 'status', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'category', 'subject', 'message', 'affectedPage', 'email',
+          'userId', 'status', 'adminNotes', 'createdAt',
+          'updatedAt', 'reviewedBy', 'reviewedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 5 && data.id.size() <= 128 &&
+        data.category in [
+          'General Feedback',
+          'Share My Experience',
+          'Suggest an Improvement',
+          'Report a Problem',
+          'Website Bug or Technical Issue',
+          'Other'
+        ] &&
+        data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 4000 &&
+        (!data.keys().hasAny(['affectedPage']) || data.affectedPage == null || (data.affectedPage is string && data.affectedPage.size() <= 250)) &&
+        (!data.keys().hasAny(['email']) || data.email == null || (data.email is string && data.email.size() <= 254)) &&
+        (!data.keys().hasAny(['userId']) || data.userId == null || (data.userId is string && data.userId.size() <= 128)) &&
+        data.status in ['new', 'under_review', 'resolved', 'closed'] &&
+        data.adminNotes is string && data.adminNotes.size() <= 2000 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /user_feedback/{feedbackId} {
+      allow create: if feedbackId is string && feedbackId.size() <= 128 &&
+        isValidFeedbackPayload(request.resource.data) &&
+        request.resource.data.id == feedbackId &&
+        request.resource.data.status == 'new' &&
+        request.resource.data.adminNotes == '' &&
+        !request.resource.data.keys().hasAny(['reviewedBy', 'reviewedAt']) &&
+        (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == null || (isAuthenticated() && request.resource.data.userId == request.auth.uid));
+      allow read, update, delete: if isAdminOrEditor();
+    }
   }
 }

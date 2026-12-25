@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Image, Upload, Trash2, AlertCircle, Check, Loader2, Sparkles } from 'lucide-react';
+import { Image, Upload, Trash2, AlertCircle, Check, Loader2, Sparkles, RotateCw } from 'lucide-react';
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE_BYTES } from '../../services/firebase/storageService';
 import { optimizeImageFile, formatBytes, OptimizationResult } from '../../utils/imageOptimizer';
 
@@ -9,6 +9,9 @@ interface ImageUploadFieldProps {
   onFileSelect: (file: File | null) => void;
   onRemoveCurrent?: () => void;
   uploadProgress?: number | null;
+  uploadError?: string | null;
+  uploadSuccess?: string | null;
+  onRetry?: () => void;
   isRemoved?: boolean;
   disabled?: boolean;
   helpText?: string;
@@ -20,6 +23,9 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   onFileSelect,
   onRemoveCurrent = () => {},
   uploadProgress,
+  uploadError,
+  uploadSuccess,
+  onRetry,
   isRemoved = false,
   disabled = false,
   helpText
@@ -244,11 +250,32 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
         </div>
       )}
 
-      {/* Validation Error Message */}
-      {validationError && (
-        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
-          <span>{validationError}</span>
+      {/* Success Message */}
+      {uploadSuccess && !validationError && !uploadError && (
+        <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>{uploadSuccess}</span>
+        </div>
+      )}
+
+      {/* Validation / Upload Error Message with Optional Retry */}
+      {(validationError || uploadError) && (
+        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{validationError || uploadError}</span>
+          </div>
+          {!validationError && uploadError && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={disabled}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-900/60 hover:bg-rose-200 text-rose-800 dark:text-rose-100 text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <RotateCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          )}
         </div>
       )}
 

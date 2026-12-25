@@ -35,12 +35,14 @@ import { AdminSkills } from './pages/admin/AdminSkills';
 import { AdminSubmissions } from './pages/admin/AdminSubmissions';
 import { AdminResourceSubmissions } from './pages/admin/AdminResourceSubmissions';
 import { AdminReports } from './pages/admin/AdminReports';
+import { AdminFeedback } from './pages/admin/AdminFeedback';
 import { AdminUsers } from './pages/admin/AdminUsers';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { usePublishedStoriesCount } from './services/successStoriesService';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { SavedNotificationBanner } from './components/common/SavedNotificationBanner';
+import { FeedbackWidget } from './components/common/FeedbackWidget';
 import { OpportunityFilters } from './services/opportunitiesService';
 import { ChristmasSnowfall } from './components/seasonal/ChristmasSnowfall';
 import { ChristmasSantaFlight } from './components/seasonal/ChristmasSantaFlight';
@@ -273,6 +275,7 @@ export function AppContent() {
           {normalizedAdminPath === '/admin/submissions' && <AdminSubmissions onNavigate={navigate} />}
           {normalizedAdminPath === '/admin/resource-submissions' && <AdminResourceSubmissions onNavigate={navigate} />}
           {normalizedAdminPath === '/admin/reports' && <AdminReports onNavigate={navigate} />}
+          {normalizedAdminPath === '/admin/feedback' && <AdminFeedback onNavigate={navigate} />}
           {normalizedAdminPath === '/admin/users' && <AdminUsers onNavigate={navigate} />}
           {normalizedAdminPath === '/admin/settings' && <AdminSettings onNavigate={navigate} />}
         </AdminLayout>
@@ -305,6 +308,8 @@ export function AppContent() {
       </main>
 
       {!isAdminRoute && <SavedNotificationBanner onNavigate={navigate} />}
+
+      {!isAdminRoute && <FeedbackWidget currentPath={currentPath} />}
 
       {!isAdminRoute && (
         <MobileBottomNav

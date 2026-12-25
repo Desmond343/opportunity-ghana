@@ -101,6 +101,8 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
   const [isImageRemoved, setIsImageRemoved] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [lastAttemptedStatus, setLastAttemptedStatus] = useState<OpportunityStatus>('draft');
 
   // Initialize or populate form
   useEffect(() => {
@@ -114,12 +116,13 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       setDescription(opportunityToEdit.description || '');
       setDetailedOverview(opportunityToEdit.detailedOverview || '');
 
-      setCurrentImageUrl(opportunityToEdit.imageUrl);
-      setCurrentImagePath(opportunityToEdit.imagePath);
+      setCurrentImageUrl(opportunityToEdit.approvedImageUrl || opportunityToEdit.imageUrl);
+      setCurrentImagePath(opportunityToEdit.imageStorageKey || opportunityToEdit.imagePath);
       setSelectedImageFile(null);
       setIsImageRemoved(false);
       setUploadProgress(null);
       setUploadError(null);
+      setUploadSuccess(null);
 
       setEducationLevel(opportunityToEdit.educationLevel || 'Undergraduate (Bachelor)');
       setFieldOfStudy(opportunityToEdit.fieldOfStudy || '');
@@ -178,6 +181,7 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       setIsImageRemoved(false);
       setUploadProgress(null);
       setUploadError(null);
+      setUploadSuccess(null);
 
       setEducationLevel('Undergraduate (Bachelor)');
       setFieldOfStudy('');
@@ -287,6 +291,8 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       sourceUrl: sourceUrl.trim() || undefined,
       imageUrl: isImageRemoved ? undefined : currentImageUrl,
       imagePath: isImageRemoved ? undefined : currentImagePath,
+      imageStorageKey: isImageRemoved ? undefined : (opportunityToEdit?.imageStorageKey || currentImagePath),
+      approvedImageUrl: isImageRemoved ? undefined : (opportunityToEdit?.approvedImageUrl || currentImageUrl),
       status: targetStatus,
       verificationStatus,
       featured,
@@ -319,13 +325,15 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
   };
 
   const executeSave = async (targetStatus: OpportunityStatus) => {
+    setLastAttemptedStatus(targetStatus);
     setSaving(true);
     setUploadError(null);
+    setUploadSuccess(null);
     let newUploadedPath: string | null = null;
     try {
       const finalOpp = buildFinalObject(targetStatus);
 
-      // Handle image upload if a new file was chosen
+      // Handle image upload via Cloudflare R2 Worker if a new file was chosen
       if (selectedImageFile) {
         setUploadProgress(0);
         const uploadRes = await FirebaseStorageService.uploadOpportunityPhoto(
@@ -333,21 +341,28 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
           selectedImageFile,
           (pct) => setUploadProgress(pct)
         );
-        newUploadedPath = uploadRes.imagePath;
+        newUploadedPath = uploadRes.storageKey;
         finalOpp.imageUrl = uploadRes.imageUrl;
-        finalOpp.imagePath = uploadRes.imagePath;
+        finalOpp.approvedImageUrl = uploadRes.imageUrl;
+        finalOpp.imagePath = uploadRes.storageKey;
+        finalOpp.imageStorageKey = uploadRes.storageKey;
+        finalOpp.imageUploadedAt = uploadRes.uploadedAt;
+        finalOpp.pendingImageKey = undefined;
+        setUploadSuccess('Official opportunity image uploaded to Cloudflare R2.');
       } else if (isImageRemoved) {
         finalOpp.imageUrl = undefined;
+        finalOpp.approvedImageUrl = undefined;
         finalOpp.imagePath = undefined;
+        finalOpp.imageStorageKey = undefined;
       }
 
       await onSave(finalOpp, targetStatus);
 
       // If replacement succeeded, clean up previous image
       if (selectedImageFile && currentImagePath && currentImagePath !== newUploadedPath) {
-        await FirebaseStorageService.deleteFile(currentImagePath);
+        await FirebaseStorageService.deleteFile(currentImagePath).catch(() => {});
       } else if (isImageRemoved && currentImagePath) {
-        await FirebaseStorageService.deleteFile(currentImagePath);
+        await FirebaseStorageService.deleteFile(currentImagePath).catch(() => {});
       }
 
       onClose();
@@ -355,8 +370,9 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
       console.error('[Opportunity Save Error]', err);
       // Clean up orphaned upload if saving failed
       if (newUploadedPath) {
-        await FirebaseStorageService.deleteFile(newUploadedPath);
+        await FirebaseStorageService.deleteFile(newUploadedPath).catch(() => {});
       }
+      setUploadSuccess(null);
       setUploadError(err.message || 'The item could not be saved. Your existing photo has not been deleted.');
     } finally {
       setSaving(false);
@@ -612,12 +628,19 @@ export const OpportunityFormModal: React.FC<OpportunityFormModalProps> = ({
                       onFileSelect={(file) => {
                         setSelectedImageFile(file);
                         setIsImageRemoved(false);
+                        setUploadError(null);
+                        setUploadSuccess(null);
                       }}
                       onRemoveCurrent={() => {
                         setSelectedImageFile(null);
                         setIsImageRemoved(true);
+                        setUploadError(null);
+                        setUploadSuccess(null);
                       }}
                       uploadProgress={uploadProgress}
+                      uploadError={uploadError}
+                      uploadSuccess={uploadSuccess}
+                      onRetry={selectedImageFile ? () => executeSave(lastAttemptedStatus) : undefined}
                       isRemoved={isImageRemoved}
                       disabled={saving}
                     />

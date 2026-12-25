@@ -3,6 +3,7 @@ import { Opportunity, Resource, Submission, DuplicateMatch } from '../../types/d
 import { OpportunitiesService } from '../../services/opportunitiesService';
 import { ResourcesService } from '../../services/resourcesService';
 import { AdminService } from '../../services/adminService';
+import { CloudflareR2Service } from '../../services/cloudflareR2Service';
 import { detectDuplicates } from '../../services/duplicateDetection';
 import { useAuth } from '../../services/authContext';
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES } from '../../data/categories';
@@ -33,7 +34,9 @@ import {
   Edit3,
   RefreshCw,
   Check,
-  FileText
+  FileText,
+  Lock,
+  RotateCw
 } from 'lucide-react';
 
 interface AdminSubmissionsProps {
@@ -57,6 +60,8 @@ interface UnifiedSubmissionItem {
   location?: string;
   applicationUrl?: string;
   imageUrl?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
   originalOpp?: Opportunity;
   originalRes?: Resource;
   originalPartner?: Submission;
@@ -88,6 +93,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [adminNotesInput, setAdminNotesInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [actionNotification, setActionNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Duplicates State
@@ -146,6 +152,8 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         location: opp.location,
         applicationUrl: opp.applicationUrl,
         imageUrl: opp.imageUrl,
+        imageStorageKey: opp.imageStorageKey,
+        pendingImageKey: opp.pendingImageKey,
         originalOpp: opp
       });
     }
@@ -179,6 +187,8 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         location: res.location || res.format,
         applicationUrl: res.enrollmentUrl,
         imageUrl: res.imageUrl,
+        imageStorageKey: res.imageStorageKey,
+        pendingImageKey: res.pendingImageKey,
         originalRes: res
       });
     }
@@ -259,6 +269,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     setIsEditing(false);
     setShowApproveConfirm(false);
     setShowRejectConfirm(false);
+    setModalError(null);
     setRejectionReasonInput(item.rejectionReason || '');
     setAdminNotesInput(item.adminNotes || '');
 
@@ -298,6 +309,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     if (!selectedItem || !currentUser || !isEditorOrAdmin) return;
 
     setIsProcessing(true);
+    setModalError(null);
     try {
       const adminCreds = {
         uid: currentUser.id,
@@ -305,8 +317,32 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         name: currentUser.name || 'Administrator'
       };
 
+      // Promote private PENDING_MEDIA image -> PUBLIC_MEDIA before publishing
+      let promotedMediaFields: Record<string, any> | undefined;
+      if (
+        (selectedItem.type === 'opportunity' || selectedItem.type === 'resource') &&
+        selectedItem.pendingImageKey
+      ) {
+        const entityType = selectedItem.type === 'resource' ? 'resources' : 'opportunities';
+        const promoted = await CloudflareR2Service.approvePendingImage(selectedItem.id, {
+          pendingKey: selectedItem.pendingImageKey,
+          entityType
+        });
+        promotedMediaFields = {
+          imageUrl: promoted.approvedImageUrl,
+          approvedImageUrl: promoted.approvedImageUrl,
+          imageStorageKey: promoted.storageKey,
+          imagePath: promoted.storageKey,
+          pendingImageKey: null,
+          imageUploadedAt: promoted.approvedAt
+        };
+      }
+
       if (selectedItem.type === 'opportunity') {
-        const editedData = isEditing ? editFormData : undefined;
+        const baseEdits = isEditing ? editFormData : undefined;
+        const editedData = promotedMediaFields
+          ? { ...(baseEdits || {}), ...promotedMediaFields }
+          : baseEdits;
         await OpportunitiesService.reviewSubmission(
           selectedItem.id,
           'approved',
@@ -316,7 +352,10 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
           editedData
         );
       } else if (selectedItem.type === 'resource') {
-        const editedData = isEditing ? editFormData : undefined;
+        const baseEdits = isEditing ? editFormData : undefined;
+        const editedData = promotedMediaFields
+          ? { ...(baseEdits || {}), ...promotedMediaFields }
+          : baseEdits;
         await ResourcesService.reviewSubmission(
           selectedItem.id,
           'approved',
@@ -330,7 +369,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
       }
 
       setActionNotification({
-        message: 'Submission approved and published successfully. It is now live on Opportunity Ghana!',
+        message: promotedMediaFields
+          ? 'Pending image promoted to public storage, and submission approved and published!'
+          : 'Submission approved and published successfully. It is now live on Opportunity Ghana!',
         type: 'success'
       });
       setTimeout(() => setActionNotification(null), 5000);
@@ -340,7 +381,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
       await loadAllData();
     } catch (err: any) {
       console.error('Approval failed:', err);
-      alert(err?.message || 'Unable to publish this submission. Please try again.');
+      const message = err?.message || 'Unable to publish this submission. Please try again.';
+      setModalError(message);
+      setActionNotification({ message, type: 'error' });
     } finally {
       setIsProcessing(false);
     }
@@ -351,11 +394,12 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     if (!selectedItem || !currentUser || !isEditorOrAdmin) return;
 
     if (!rejectionReasonInput.trim()) {
-      alert('Please provide a reason for rejecting this submission.');
+      setModalError('Please provide a reason for rejecting this submission.');
       return;
     }
 
     setIsProcessing(true);
+    setModalError(null);
     try {
       const adminCreds = {
         uid: currentUser.id,
@@ -394,7 +438,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
       await loadAllData();
     } catch (err: any) {
       console.error('Rejection failed:', err);
-      alert(err?.message || 'Unable to reject submission. Please try again.');
+      const message = err?.message || 'Unable to reject submission. Please try again.';
+      setModalError(message);
+      setActionNotification({ message, type: 'error' });
     } finally {
       setIsProcessing(false);
     }
@@ -524,8 +570,20 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               : 'bg-rose-50 text-rose-900 border-rose-200'
           }`}
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{actionNotification.message}</span>
+          {actionNotification.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span className="flex-1">{actionNotification.message}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotification(null)}
+            className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -853,6 +911,19 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                     alt={selectedItem.title}
                     className="w-full h-full object-cover"
                   />
+                </div>
+              )}
+
+              {/* Private Pending R2 Image Notice (never exposes a public URL to PENDING_MEDIA) */}
+              {selectedItem.pendingImageKey && (
+                <div className="flex items-start gap-2.5 p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-xs text-amber-900">
+                  <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold">Private Pending Image Attached</p>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      This submission includes an image held privately in Cloudflare R2 (pending bucket). It will remain private until approved, at which point it is promoted to public storage automatically.
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -1223,11 +1294,33 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                     />
                   </div>
 
+                  {modalError && (
+                    <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="flex-1 space-y-1">
+                        <p>{modalError}</p>
+                        {selectedItem.pendingImageKey && !isProcessing && (
+                          <button
+                            type="button"
+                            onClick={handleApproveAndPublish}
+                            className="inline-flex items-center gap-1 font-bold text-rose-700 hover:underline cursor-pointer"
+                          >
+                            <RotateCw className="w-3 h-3" />
+                            <span>Retry approval &amp; image promotion</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-end gap-2.5 pt-2">
                     <button
                       type="button"
                       disabled={isProcessing}
-                      onClick={() => setShowApproveConfirm(false)}
+                      onClick={() => {
+                        setModalError(null);
+                        setShowApproveConfirm(false);
+                      }}
                       className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                     >
                       Cancel
@@ -1326,11 +1419,21 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                     </div>
                   </div>
 
+                  {modalError && (
+                    <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>{modalError}</span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-end gap-2.5 pt-2">
                     <button
                       type="button"
                       disabled={isProcessing}
-                      onClick={() => setShowRejectConfirm(false)}
+                      onClick={() => {
+                        setModalError(null);
+                        setShowRejectConfirm(false);
+                      }}
                       className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                     >
                       Cancel

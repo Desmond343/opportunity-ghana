@@ -9,6 +9,7 @@ export interface User {
   name: string;
   email: string;
   photoURL?: string;
+  photoStorageKey?: string;
   role: UserRole;
   location?: string;
   region?: string;
@@ -113,6 +114,10 @@ export interface Opportunity {
   // Media & Attachments
   imageUrl?: string;
   imagePath?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+  approvedImageUrl?: string;
+  imageUploadedAt?: string;
   imageSourceUrl?: string;
   imageSourceName?: string;
   imageLicense?: string;
@@ -291,6 +296,10 @@ export interface Resource {
   accreditationNotes?: string;
   imageUrl?: string;
   imagePath?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+  approvedImageUrl?: string;
+  imageUploadedAt?: string;
   imageSourceUrl?: string;
   imageSourceName?: string;
 
@@ -403,6 +412,11 @@ export interface Submission {
   reviewedAt?: string;
   publishedAt?: string;
   rejectionReason?: string;
+  imageUrl?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+  approvedImageUrl?: string;
+  imageUploadedAt?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -418,6 +432,40 @@ export interface ContentReport {
   reportedBy?: string;
   status: 'open' | 'investigating' | 'resolved' | 'dismissed';
   createdAt: string;
+}
+
+export type FeedbackCategory =
+  | 'General Feedback'
+  | 'Share My Experience'
+  | 'Suggest an Improvement'
+  | 'Report a Problem'
+  | 'Website Bug or Technical Issue'
+  | 'Other';
+
+export type FeedbackStatus = 'new' | 'under_review' | 'resolved' | 'closed';
+
+export interface UserFeedback {
+  id: string;
+  category: FeedbackCategory;
+  subject: string;
+  message: string;
+  affectedPage?: string;
+  email?: string;
+  userId?: string | null;
+  status: FeedbackStatus;
+  adminNotes: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface FeedbackMetrics {
+  total: number;
+  new: number;
+  under_review: number;
+  resolved: number;
+  closed: number;
 }
 
 export interface AlertSubscription {

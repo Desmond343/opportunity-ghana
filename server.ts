@@ -22,6 +22,7 @@ import {
 } from './server/alertsStore.ts';
 import { extractSourceContent } from './server/aiExtraction.ts';
 import { createGoogleSheetsRouter } from './server/googleSheetsRouter.ts';
+import { createFeedbackRouter } from './server/feedbackRouter.ts';
 import { autoSyncSubscriberToGoogleSheet } from './server/googleSheetsService.ts';
 import { executeScholarshipResearch, recheckScholarshipDeadlines } from './server/scholarshipResearch.ts';
 import { executeCompetitionResearch, recheckCompetitionDeadlines } from './server/competitionResearch.ts';
@@ -92,6 +93,7 @@ try {
 
 // Serve uploaded static files directly
 app.use('/uploads', express.static(uploadBaseDir));
+app.use('/api', createFeedbackRouter());
 
 const uploadDiskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
