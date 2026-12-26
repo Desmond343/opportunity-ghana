@@ -23,6 +23,10 @@ import {
 import { extractSourceContent } from './server/aiExtraction.ts';
 import { createGoogleSheetsRouter } from './server/googleSheetsRouter.ts';
 import { createFeedbackRouter } from './server/feedbackRouter.ts';
+import { createContentSubmissionsRouter } from './server/contentSubmissionsRouter.ts';
+import { createNotificationsRouter } from './server/notificationsRouter.ts';
+import { createAnalyticsRouter } from './server/analyticsRouter.ts';
+import { createSubmissionNotification, getPublishedActionUrl } from './server/notificationsStore.ts';
 import { autoSyncSubscriberToGoogleSheet } from './server/googleSheetsService.ts';
 import { executeScholarshipResearch, recheckScholarshipDeadlines } from './server/scholarshipResearch.ts';
 import { executeCompetitionResearch, recheckCompetitionDeadlines } from './server/competitionResearch.ts';
@@ -94,6 +98,9 @@ try {
 // Serve uploaded static files directly
 app.use('/uploads', express.static(uploadBaseDir));
 app.use('/api', createFeedbackRouter());
+app.use('/api', createContentSubmissionsRouter());
+app.use('/api', createNotificationsRouter());
+app.use('/api', createAnalyticsRouter());
 
 const uploadDiskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -1058,16 +1065,89 @@ app.post('/api/submissions/review', verifyAdminAuth, async (req, res) => {
     }
   }
 
+  let existingRecord: any = null;
+  if (type === 'opportunity') {
+    existingRecord = serverSubmittedOppsMap.get(id) || serverPublishedOppsMap.get(id) || null;
+  } else {
+    existingRecord = serverSubmittedResourcesMap.get(id) || serverPublishedResourcesMap.get(id) || null;
+  }
+
+  let firestoreSaved = false;
   if (adminDb && isInitialized) {
     try {
+      if (!existingRecord) {
+        const snap = await adminDb.collection(collectionName).doc(id).get();
+        if (snap.exists) existingRecord = snap.data();
+      }
       await adminDb.collection(collectionName).doc(id).set(updatePayload, { merge: true });
-      return res.json({ success: true, id, status: targetStatus, submissionStatus: decision });
+      firestoreSaved = true;
     } catch (e: any) {
       console.warn('Error reviewing submission in Firestore Admin:', e.message);
     }
   }
 
-  return res.json({ success: true, id, status: targetStatus, submissionStatus: decision, note: 'updated_locally' });
+  // Gracefully notify original contributor when legacy submission status/reason changes
+  let notificationResult: any;
+  const authHeader = req.headers.authorization;
+  const adminBearer = typeof authHeader === 'string' && /^Bearer\s+/i.test(authHeader)
+    ? authHeader.replace(/^Bearer\s+/i, '').trim()
+    : undefined;
+  const contributorId = existingRecord?.submittedByUserId || existingRecord?.createdByUserId || existingRecord?.submittedBy;
+  const prevStatus = existingRecord?.submissionStatus || existingRecord?.status;
+  const prevReason = (existingRecord?.rejectionReason || '').trim();
+  const nextReason = (rejectionReason || '').trim();
+  const prevNotes = (existingRecord?.adminNotes || '').trim();
+  const nextNotes = (adminNotes || '').trim();
+
+  if (contributorId && typeof contributorId === 'string') {
+    let notifType: 'approved' | 'rejected' | 'correction_requested' | null = null;
+    if (decision === 'approved' && prevStatus !== 'approved' && prevStatus !== 'published') {
+      notifType = 'approved';
+    } else if (decision === 'rejected' && (prevStatus !== 'rejected' || nextReason !== prevReason)) {
+      notifType = 'rejected';
+    } else if (decision === 'changes_requested' && (prevStatus !== 'changes_requested' || nextNotes !== prevNotes)) {
+      notifType = 'correction_requested';
+    }
+
+    if (notifType) {
+      const safeType = type === 'resource' ? 'resource' : 'opportunity';
+      const publishedUrl = isApproved
+        ? getPublishedActionUrl(safeType, existingRecord?.slug || id)
+        : undefined;
+      notificationResult = await createSubmissionNotification({
+        notificationType: notifType,
+        contributorId,
+        submissionId: id,
+        submissionTitle: editedData?.title || existingRecord?.title || 'Submission',
+        submissionType: safeType,
+        submissionCategory: editedData?.category || existingRecord?.category,
+        rejectionReason: nextReason || undefined,
+        adminNotes: nextNotes || undefined,
+        publishedUrl,
+        isAlreadyPublished: isApproved,
+        authToken: adminBearer
+      });
+    }
+  }
+
+  if (firestoreSaved) {
+    return res.json({
+      success: true,
+      id,
+      status: targetStatus,
+      submissionStatus: decision,
+      notification: notificationResult
+    });
+  }
+
+  return res.json({
+    success: true,
+    id,
+    status: targetStatus,
+    submissionStatus: decision,
+    notification: notificationResult,
+    note: 'updated_locally'
+  });
 });
 
 // Save/Update opportunity (Admin only)

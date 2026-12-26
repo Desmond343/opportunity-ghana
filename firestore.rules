@@ -221,5 +221,226 @@ service cloud.firestore {
         (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == null || (isAuthenticated() && request.resource.data.userId == request.auth.uid));
       allow read, update, delete: if isAdminOrEditor();
     }
+
+    // 17. Community Content Submissions (Opportunities, Educational Resources, Skills):
+    // - Guests and authenticated users can create validated pending submissions only after acknowledging the manual.
+    // - Authenticated contributors can read ONLY their own submissions (never other users' or guests').
+    // - Authenticated contributors can edit/resubmit ONLY their own submission while status == 'changes_requested',
+    //   and can ONLY keep status as 'changes_requested' or move it to 'resubmitted'.
+    // - Contributors can NEVER alter admin notes, correction records, review fields, identity fields, or approve/publish.
+    // - Administrators/Editors retain full read, review, update, and delete permissions.
+    function isOptionalContentString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalInt(data, field) {
+      return !(field in data) || (data[field] is int && data[field] >= 0 && data[field] <= 100);
+    }
+
+    function isValidContentSubmissionPayload(data) {
+      return data.keys().hasAll([
+          'id', 'contentType', 'title', 'category', 'description',
+          'manualAcknowledged', 'manualVersion', 'acknowledgedAt',
+          'status', 'adminNotes', 'submittedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'contentType', 'title', 'category', 'description', 'primaryUrl', 'sourceUrl',
+          'organizationName', 'eligibilityRequirements', 'location', 'deadline', 'fundingType',
+          'fundingAmount', 'applicationUrl', 'contactInfo',
+          'intendedAudience', 'subjectOrTopic', 'accessUrl', 'originalSource',
+          'learningOutcomes', 'learningLevel', 'relatedLearningResources', 'additionalInfo',
+          'imageUrl', 'imageStorageKey', 'pendingImageKey',
+          'manualAcknowledged', 'manualVersion', 'acknowledgedAt',
+          'contributorId', 'contributorEmail', 'contributorName',
+          'status', 'adminNotes', 'rejectionReason', 'reviewedBy', 'reviewedAt',
+          'publishedEntityId', 'publishedEntitySlug', 'publishedAt',
+          'correctionInstructions', 'correctionRequestedAt', 'correctionRequestedBy',
+          'correctionFields', 'correctionRequestCount',
+          'resubmittedAt', 'resubmissionCount', 'lastModifiedAt',
+          'originalData', 'previousSubmissionData', 'submissionHistory',
+          'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError',
+          'submittedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 8 && data.id.size() <= 128 &&
+        data.contentType in ['opportunity', 'resource', 'skill'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 120 &&
+        data.description is string && data.description.size() >= 15 && data.description.size() <= 5000 &&
+        data.manualAcknowledged == true &&
+        data.manualVersion is string && data.manualVersion.size() >= 1 && data.manualVersion.size() <= 32 &&
+        data.acknowledgedAt is string && data.acknowledgedAt.size() >= 10 && data.acknowledgedAt.size() <= 64 &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected', 'changes_requested', 'resubmitted'] &&
+        data.adminNotes is string && data.adminNotes.size() <= 3000 &&
+        data.submittedAt is string && data.submittedAt.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        isOptionalContentString(data, 'primaryUrl', 1000) &&
+        isOptionalContentString(data, 'sourceUrl', 1000) &&
+        isOptionalContentString(data, 'organizationName', 200) &&
+        isOptionalContentString(data, 'eligibilityRequirements', 3000) &&
+        isOptionalContentString(data, 'location', 200) &&
+        isOptionalContentString(data, 'deadline', 120) &&
+        isOptionalContentString(data, 'fundingType', 120) &&
+        isOptionalContentString(data, 'fundingAmount', 160) &&
+        isOptionalContentString(data, 'applicationUrl', 1000) &&
+        isOptionalContentString(data, 'contactInfo', 300) &&
+        isOptionalContentString(data, 'intendedAudience', 500) &&
+        isOptionalContentString(data, 'subjectOrTopic', 200) &&
+        isOptionalContentString(data, 'accessUrl', 1000) &&
+        isOptionalContentString(data, 'originalSource', 300) &&
+        isOptionalContentString(data, 'learningOutcomes', 3000) &&
+        (!('learningLevel' in data) || (data.learningLevel in ['beginner', 'intermediate', 'advanced'])) &&
+        isOptionalContentString(data, 'relatedLearningResources', 3000) &&
+        isOptionalContentString(data, 'additionalInfo', 3000) &&
+        isOptionalContentString(data, 'imageUrl', 1000) &&
+        isOptionalContentString(data, 'imageStorageKey', 500) &&
+        isOptionalContentString(data, 'pendingImageKey', 500) &&
+        isOptionalContentString(data, 'contributorId', 128) &&
+        isOptionalContentString(data, 'contributorEmail', 254) &&
+        isOptionalContentString(data, 'contributorName', 160) &&
+        isOptionalContentString(data, 'correctionInstructions', 3000) &&
+        isOptionalContentString(data, 'correctionRequestedAt', 64) &&
+        isOptionalContentString(data, 'correctionRequestedBy', 254) &&
+        (!('correctionFields' in data) || (data.correctionFields is list && data.correctionFields.size() <= 20)) &&
+        isValidOptionalInt(data, 'correctionRequestCount') &&
+        isOptionalContentString(data, 'resubmittedAt', 64) &&
+        isValidOptionalInt(data, 'resubmissionCount') &&
+        isOptionalContentString(data, 'lastModifiedAt', 64) &&
+        (!('originalData' in data) || (data.originalData is map && data.originalData.keys().size() <= 30)) &&
+        (!('previousSubmissionData' in data) || (data.previousSubmissionData is map && data.previousSubmissionData.keys().size() <= 30)) &&
+        (!('submissionHistory' in data) || (data.submissionHistory is list && data.submissionHistory.size() <= 30));
+    }
+
+    function isOwnerCorrectionUpdateAllowed(existing, next) {
+      return isAuthenticated() &&
+        ('contributorId' in existing) &&
+        existing.contributorId == request.auth.uid &&
+        existing.status == 'changes_requested' &&
+        next.status in ['changes_requested', 'resubmitted'] &&
+        !next.diff(existing).affectedKeys().hasAny([
+          'id', 'contentType', 'contributorId',
+          'manualAcknowledged', 'manualVersion', 'acknowledgedAt',
+          'submittedAt', 'createdAt',
+          'adminNotes', 'rejectionReason', 'reviewedBy', 'reviewedAt',
+          'publishedEntityId', 'publishedEntitySlug', 'publishedAt',
+          'correctionInstructions', 'correctionRequestedAt', 'correctionRequestedBy',
+          'correctionFields', 'correctionRequestCount',
+          'imageStorageKey', 'pendingImageKey',
+          'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
+        ]) &&
+        (!('originalData' in existing) || next.originalData == existing.originalData) &&
+        (
+          (
+            next.status == 'changes_requested' && (
+              (!('resubmissionCount' in existing) && !('resubmissionCount' in next)) ||
+              (('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount)
+            )
+          ) ||
+          (
+            next.status == 'resubmitted' && (
+              (!('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == 1) ||
+              (('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount + 1)
+            )
+          )
+        );
+    }
+
+    match /content_submissions/{submissionId} {
+      allow create: if submissionId is string && submissionId.size() <= 128 &&
+        isValidContentSubmissionPayload(request.resource.data) &&
+        request.resource.data.id == submissionId &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.adminNotes == '' &&
+        !request.resource.data.keys().hasAny([
+          'rejectionReason', 'reviewedBy', 'reviewedAt',
+          'publishedEntityId', 'publishedEntitySlug', 'publishedAt',
+          'correctionInstructions', 'correctionRequestedAt', 'correctionRequestedBy',
+          'correctionFields', 'correctionRequestCount',
+          'resubmittedAt', 'resubmissionCount',
+          'originalData', 'previousSubmissionData',
+          'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
+        ]) &&
+        (!('contributorId' in request.resource.data) || (isAuthenticated() && request.resource.data.contributorId == request.auth.uid));
+      allow read: if isAdminOrEditor() || (isAuthenticated() && resource.data.contributorId == request.auth.uid);
+      allow update: if isValidContentSubmissionPayload(request.resource.data) && (
+        isAdminOrEditor() ||
+        isOwnerCorrectionUpdateAllowed(resource.data, request.resource.data)
+      );
+      allow delete: if isAdminOrEditor();
+    }
+
+    // 18. User Submission Status Notifications:
+    // - Users can ONLY read their own notifications (admins do NOT browse private histories).
+    // - Users can ONLY update isRead on their own notifications.
+    // - Administrative status notifications can ONLY be created by authorized admins/editors
+    //   (or credentialed server Admin SDK). Authenticated submitters may only create their own
+    //   'received' or 'resubmitted' notification tied strictly to their own UID.
+    // - No public reads, no spoofed userId, no client deletes.
+    function isValidUserNotificationPayload(data, notificationId) {
+      return data.keys().hasAll([
+          'notificationId', 'userId', 'submissionId', 'submissionTitle',
+          'submissionType', 'notificationType', 'title', 'message',
+          'status', 'isRead', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'notificationId', 'userId', 'submissionId', 'submissionTitle',
+          'submissionType', 'submissionCategory', 'notificationType',
+          'title', 'message', 'status', 'isRead', 'createdAt', 'actionUrl'
+        ]) &&
+        data.notificationId is string && data.notificationId == notificationId && data.notificationId.size() <= 200 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.submissionId is string && data.submissionId.size() >= 3 && data.submissionId.size() <= 128 &&
+        data.submissionTitle is string && data.submissionTitle.size() >= 1 && data.submissionTitle.size() <= 220 &&
+        data.submissionType in ['opportunity', 'resource', 'skill'] &&
+        (!('submissionCategory' in data) || (data.submissionCategory is string && data.submissionCategory.size() <= 120)) &&
+        data.notificationType in ['received', 'under_review', 'approved', 'rejected', 'correction_requested', 'resubmitted', 'published'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 3000 &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected', 'changes_requested', 'resubmitted', 'published'] &&
+        data.isRead == false &&
+        (data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 500));
+    }
+
+    match /user_notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isValidUserNotificationPayload(request.resource.data, notificationId) && (
+        isAdminOrEditor() ||
+        (
+          isAuthenticated() &&
+          request.resource.data.userId == request.auth.uid &&
+          (
+            (request.resource.data.notificationType == 'received' && request.resource.data.status == 'pending') ||
+            (request.resource.data.notificationType == 'resubmitted' && request.resource.data.status == 'resubmitted')
+          )
+        )
+      );
+      allow update: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+        request.resource.data.isRead is bool;
+      allow delete: if false;
+    }
+
+    // 19. Website Analytics Raw Events (server-only writes via Admin SDK; strict admin-only reads)
+    // No client reads by non-admins or public; no direct client writes or tampering.
+    match /website_analytics_events/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 20. Website Analytics Sessions (server-only writes via Admin SDK; strict admin-only reads)
+    match /website_analytics_sessions/{sessionId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 21. Website Analytics Daily Aggregates (server-only writes via Admin SDK; strict admin-only reads)
+    match /website_analytics_daily/{dateKey} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
   }
 }
+
+

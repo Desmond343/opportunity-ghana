@@ -4,6 +4,11 @@
 
 export type UserRole = 'user' | 'admin' | 'editor' | 'moderator' | 'organization';
 
+export interface NotificationPreferences {
+  inAppSubmissionUpdates: boolean;
+  emailSubmissionUpdates: boolean;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -21,6 +26,7 @@ export interface User {
   careerInterests?: string[];
   preferredOpportunityTypes?: string[];
   preferredLocations?: string[];
+  notificationPreferences?: NotificationPreferences;
   createdAt: string;
   updatedAt: string;
 }
@@ -630,3 +636,194 @@ export interface DuplicateMatch {
   confidence: number; // 0 - 100
   reasons: string[];
 }
+
+export type ContentSubmissionType = 'opportunity' | 'resource' | 'skill';
+
+export type ContentSubmissionStatus =
+  | 'pending'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'changes_requested'
+  | 'resubmitted';
+
+export type ContentSkillLevel = 'beginner' | 'intermediate' | 'advanced';
+
+export type SubmissionNotificationType =
+  | 'received'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'correction_requested'
+  | 'resubmitted'
+  | 'published';
+
+export type SubmissionNotificationStatus =
+  | 'pending'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'changes_requested'
+  | 'resubmitted'
+  | 'published';
+
+export interface UserNotification {
+  notificationId: string;
+  userId: string;
+  submissionId: string;
+  submissionTitle: string;
+  submissionType: ContentSubmissionType;
+  submissionCategory?: string;
+  notificationType: SubmissionNotificationType;
+  title: string;
+  message: string;
+  status: SubmissionNotificationStatus;
+  isRead: boolean;
+  createdAt: string;
+  actionUrl?: string;
+}
+
+export interface ContentSubmissionSnapshot {
+  title: string;
+  category: string;
+  description: string;
+  primaryUrl?: string;
+  sourceUrl?: string;
+  organizationName?: string;
+  eligibilityRequirements?: string;
+  location?: string;
+  deadline?: string;
+  fundingType?: string;
+  fundingAmount?: string;
+  applicationUrl?: string;
+  contactInfo?: string;
+  intendedAudience?: string;
+  subjectOrTopic?: string;
+  accessUrl?: string;
+  originalSource?: string;
+  learningOutcomes?: string;
+  learningLevel?: ContentSkillLevel;
+  relatedLearningResources?: string;
+  additionalInfo?: string;
+  imageUrl?: string;
+}
+
+export type ContentSubmissionHistoryEvent =
+  | 'submitted'
+  | 'under_review'
+  | 'correction_requested'
+  | 'draft_saved'
+  | 'resubmitted'
+  | 'approved'
+  | 'published'
+  | 'rejected';
+
+export interface ContentSubmissionHistoryEntry {
+  event: ContentSubmissionHistoryEvent;
+  timestamp: string;
+  actor?: string;
+  note?: string;
+  changedFields?: string[];
+}
+
+export interface ContentSubmission {
+  id: string;
+  contentType: ContentSubmissionType;
+  title: string;
+  category: string;
+  description: string;
+  primaryUrl?: string;
+  sourceUrl?: string;
+
+  // Opportunity fields
+  organizationName?: string;
+  eligibilityRequirements?: string;
+  location?: string;
+  deadline?: string;
+  fundingType?: string;
+  fundingAmount?: string;
+  applicationUrl?: string;
+  contactInfo?: string;
+
+  // Resource fields
+  intendedAudience?: string;
+  subjectOrTopic?: string;
+  accessUrl?: string;
+  originalSource?: string;
+
+  // Skill fields
+  learningOutcomes?: string;
+  learningLevel?: ContentSkillLevel;
+  relatedLearningResources?: string;
+
+  // Shared optional notes & preserved media metadata
+  additionalInfo?: string;
+  imageUrl?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+
+  // Manual acknowledgement
+  manualAcknowledged: boolean;
+  manualVersion: string;
+  acknowledgedAt: string;
+
+  // Contributor metadata
+  contributorId?: string;
+  contributorEmail?: string;
+  contributorName?: string;
+
+  // Review workflow
+  status: ContentSubmissionStatus;
+  adminNotes: string;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  publishedEntityId?: string;
+  publishedEntitySlug?: string;
+  publishedAt?: string;
+
+  // Correction request & resubmission tracking
+  correctionInstructions?: string;
+  correctionRequestedAt?: string;
+  correctionRequestedBy?: string;
+  correctionFields?: string[];
+  correctionRequestCount?: number;
+  resubmittedAt?: string;
+  resubmissionCount?: number;
+  lastModifiedAt?: string;
+  originalData?: ContentSubmissionSnapshot;
+  previousSubmissionData?: ContentSubmissionSnapshot;
+  submissionHistory?: ContentSubmissionHistoryEntry[];
+
+  // Notification delivery status (safe metadata for admins — no private notification history)
+  lastNotificationEvent?: SubmissionNotificationType;
+  lastNotificationStatus?: 'sent' | 'skipped' | 'failed';
+  lastNotificationAt?: string;
+  lastNotificationError?: string;
+
+  submittedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentSubmissionMetrics {
+  total: number;
+  pending: number;
+  under_review: number;
+  resubmitted: number;
+  approved: number;
+  rejected: number;
+  changes_requested: number;
+  byType: {
+    opportunity: number;
+    resource: number;
+    skill: number;
+  };
+  pendingByType: {
+    opportunity: number;
+    resource: number;
+    skill: number;
+  };
+}
+
+

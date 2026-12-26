@@ -20,10 +20,12 @@ import {
   GraduationCap,
   Award,
   Mail,
-  MessageSquare
+  MessageSquare,
+  BarChart3
 } from 'lucide-react';
 import { ErrorBoundary } from '../../components/common/ErrorBoundary';
 import { FeedbackService } from '../../services/feedbackService';
+import { listAdminContentSubmissions } from '../../services/contentSubmissionsService';
 
 interface AdminLayoutProps {
   currentPath: string;
@@ -40,17 +42,35 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
 
   useEffect(() => {
     let isMounted = true;
+    let legacyPending = 0;
+    let communityPending = 0;
+
+    const updatePendingTotal = () => {
+      if (isMounted) setPendingCount(legacyPending + communityPending);
+    };
+
     AdminService.getPipelineMetrics()
       .then((m) => {
-        if (isMounted) setPendingCount(m.pendingSubmissionsCount);
+        legacyPending = m.pendingSubmissionsCount;
+        updatePendingTotal();
       })
       .catch(() => {});
 
     if (isEditorOrAdmin) {
       getIdToken()
-        .then((token) => (token ? FeedbackService.listAdminFeedback({}, token) : null))
-        .then((res) => {
-          if (isMounted && res) setNewFeedbackCount(res.metrics.new);
+        .then((token) => {
+          if (!token) return;
+          FeedbackService.listAdminFeedback({}, token)
+            .then((res) => {
+              if (isMounted && res) setNewFeedbackCount(res.metrics.new);
+            })
+            .catch(() => {});
+          listAdminContentSubmissions(token)
+            .then((res) => {
+              communityPending = res.metrics?.pending || 0;
+              updatePendingTotal();
+            })
+            .catch(() => {});
         })
         .catch(() => {});
     }
@@ -80,6 +100,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
 
   const navItems = [
     { label: 'Dashboard', path: '/admin', icon: LayoutDashboard },
+    ...(isAdmin ? [{ label: 'Website Analytics', path: '/admin/analytics', icon: BarChart3 }] : []),
     { label: 'Opportunity Research', path: '/admin/scholarship-research', icon: Sparkles },
     { label: 'AI Content Assistant', path: '/admin/ai-assistant', icon: Sparkles },
     { label: 'Opportunities', path: '/admin/opportunities', icon: Compass },

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../services/authContext';
+import { OPEN_ANALYTICS_PREFS_EVENT } from '../analytics/AnalyticsConsentControl';
 
 interface FooterProps {
   onNavigate: (path: string) => void;
@@ -51,6 +52,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <button onClick={() => onNavigate('/alerts')} className="hover:text-emerald-400 cursor-pointer">
               Alerts
             </button>
+            <button onClick={() => onNavigate('/submit-content')} className="hover:text-emerald-400 font-semibold text-emerald-300 cursor-pointer">
+              Submit Content
+            </button>
             <button onClick={() => onNavigate('/about')} className="hover:text-emerald-400 cursor-pointer">
               About
             </button>
@@ -63,7 +67,16 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         </div>
 
         <div className="pt-4 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-400">
-          <p>© {new Date().getFullYear()} Opportunity Ghana. Zero application fee policy.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p>© {new Date().getFullYear()} Opportunity Ghana. Zero application fee policy.</p>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ANALYTICS_PREFS_EVENT))}
+              className="text-slate-300 hover:text-emerald-400 underline underline-offset-2 cursor-pointer"
+            >
+              Privacy &amp; Analytics
+            </button>
+          </div>
           <span className="inline-flex items-center gap-1.5 text-slate-300">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Verified institutional sources only</span>

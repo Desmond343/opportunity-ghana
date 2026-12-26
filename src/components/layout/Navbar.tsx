@@ -9,9 +9,12 @@ import {
   Menu,
   X,
   Bookmark,
-  Bell
+  Bell,
+  FileText,
+  PlusCircle
 } from 'lucide-react';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { NotificationBell } from '../notifications/NotificationBell';
 import { ChristmasLogoAccent } from '../seasonal/ChristmasLogoAccent';
 
 interface NavbarProps {
@@ -104,8 +107,20 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
             })}
           </nav>
 
-          {/* RIGHT: Theme, Saved, Admin (if authorized), Account */}
+          {/* RIGHT: Submit Content, Saved, Theme, Admin (if authorized), Account */}
           <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => handleNavClick('/submit-content')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                pathname === '/submit-content' || pathname.startsWith('/submit-content/')
+                  ? 'bg-[#005530] text-white'
+                  : 'bg-[#006B3F] hover:bg-[#005530] text-white'
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Submit Content</span>
+            </button>
+
             <button
               onClick={() => handleNavClick('/saved')}
               aria-label="Saved opportunities"
@@ -123,6 +138,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                 </span>
               )}
             </button>
+
+            <NotificationBell onNavigate={handleNavClick} />
 
             <ThemeToggle />
 
@@ -183,6 +200,20 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                         <span>Saved Opportunities</span>
                       </button>
                       <button
+                        onClick={() => handleNavClick('/my-submissions')}
+                        className="w-full px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center gap-2 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-slate-400" />
+                        <span>My Submissions</span>
+                      </button>
+                      <button
+                        onClick={() => handleNavClick('/notifications')}
+                        className="w-full px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Notifications</span>
+                      </button>
+                      <button
                         onClick={() => handleNavClick('/alerts')}
                         className="w-full px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center gap-2 cursor-pointer"
                       >
@@ -238,6 +269,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                 </span>
               )}
             </button>
+            <NotificationBell onNavigate={handleNavClick} compact />
             <ThemeToggle />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -262,6 +294,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
               { label: 'Institutions', path: '/institutions' },
               { label: 'Free Courses', path: '/courses' },
               { label: 'Saved', path: '/saved' },
+              { label: 'My Submissions', path: '/my-submissions' },
+              { label: 'Notifications', path: '/notifications' },
               { label: 'Deadline Alerts', path: '/alerts' }
             ].map((link) => (
               <button
@@ -277,6 +311,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
               </button>
             ))}
           </nav>
+
+          <button
+            onClick={() => handleNavClick('/submit-content')}
+            className="w-full px-3 py-2.5 rounded-lg text-xs font-bold text-white bg-[#006B3F] hover:bg-[#005530] flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Submit Content</span>
+          </button>
 
           {isEditorOrAdmin && (
             <button

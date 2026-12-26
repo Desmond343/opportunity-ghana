@@ -1,0 +1,1029 @@
+import React, { useState } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Image as ImageIcon, Loader2, Save, Send, X } from 'lucide-react';
+import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
+import { getSafeExternalUrl } from '../../utils/urlValidation';
+import {
+  ContentSkillLevel,
+  ContentSubmission,
+  ContentSubmissionType
+} from '../../types/database';
+import {
+  ManualAcknowledgement,
+  SaveDraftPayload,
+  SubmitContentPayload,
+  submitContent
+} from '../../services/contentSubmissionsService';
+
+interface SubmissionFormFieldsProps {
+  contentType: ContentSubmissionType;
+  acknowledgement?: ManualAcknowledgement;
+  defaultEmail?: string;
+  defaultName?: string;
+  getAuthToken: () => Promise<string | null>;
+  onBack: () => void;
+  onSuccess?: (result: { id: string; contentType: ContentSubmissionType; submittedAt: string }) => void;
+  mode?: 'create' | 'edit';
+  initialValues?: Partial<ContentSubmission>;
+  highlightedFields?: string[];
+  existingImageUrl?: string;
+  onSaveDraft?: (data: SaveDraftPayload) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  onResubmit?: (data: SaveDraftPayload) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  savingDraft?: boolean;
+  resubmitting?: boolean;
+  backLabel?: string;
+  headingOverride?: string;
+  subtitleOverride?: string;
+}
+
+const INPUT_CLASS =
+  'w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20';
+
+const HIGHLIGHTED_INPUT_CLASS =
+  'w-full rounded-xl border-2 border-amber-500 dark:border-amber-400 bg-amber-50/40 dark:bg-amber-950/20 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/30';
+
+const LABEL_CLASS = 'block text-sm font-semibold text-slate-800 dark:text-slate-100 mb-1.5';
+const HINT_CLASS = 'mt-1 text-xs text-slate-500 dark:text-slate-400';
+
+const SKILL_CATEGORY_OPTIONS = SKILL_CATEGORIES.filter((c) => c !== 'All Categories');
+
+const FORM_META: Record<ContentSubmissionType, { heading: string; subtitle: string; submitLabel: string }> = {
+  opportunity: {
+    heading: 'Submit an Opportunity',
+    subtitle: 'Share a verifiable scholarship, job, internship, grant, admission, training programme, or competition.',
+    submitLabel: 'Submit Opportunity for Review'
+  },
+  resource: {
+    heading: 'Submit an Educational Resource',
+    subtitle: 'Share a useful study guide, e-book, tutorial, template, video, toolkit, or reference material.',
+    submitLabel: 'Submit Resource for Review'
+  },
+  skill: {
+    heading: 'Submit a Skill',
+    subtitle: 'Share a practical skill or competency that individuals in Ghana can learn and develop.',
+    submitLabel: 'Submit Skill for Review'
+  }
+};
+
+export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
+  contentType,
+  acknowledgement,
+  defaultEmail = '',
+  defaultName = '',
+  getAuthToken,
+  onBack,
+  onSuccess,
+  mode = 'create',
+  initialValues,
+  highlightedFields = [],
+  existingImageUrl,
+  onSaveDraft,
+  onResubmit,
+  savingDraft = false,
+  resubmitting = false,
+  backLabel,
+  headingOverride,
+  subtitleOverride
+}) => {
+  const isEditMode = mode === 'edit';
+  const meta = FORM_META[contentType];
+  const highlightedSet = new Set(highlightedFields);
+  const getInputClass = (fieldKey: string) =>
+    highlightedSet.has(fieldKey) ? HIGHLIGHTED_INPUT_CLASS : INPUT_CLASS;
+  const renderAttentionBadge = (fieldKey: string) =>
+    highlightedSet.has(fieldKey) ? (
+      <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 align-middle">
+        Needs attention
+      </span>
+    ) : null;
+
+  // Shared fields
+  const [title, setTitle] = useState(initialValues?.title || '');
+  const [category, setCategory] = useState(initialValues?.category || '');
+  const [description, setDescription] = useState(initialValues?.description || '');
+  const [additionalInfo, setAdditionalInfo] = useState(initialValues?.additionalInfo || '');
+  const [contributorName, setContributorName] = useState(initialValues?.contributorName || defaultName);
+  const [contributorEmail, setContributorEmail] = useState(initialValues?.contributorEmail || defaultEmail);
+  const [websiteHoneypot, setWebsiteHoneypot] = useState('');
+
+  // Opportunity fields
+  const [organizationName, setOrganizationName] = useState(initialValues?.organizationName || '');
+  const [eligibilityRequirements, setEligibilityRequirements] = useState(initialValues?.eligibilityRequirements || '');
+  const [location, setLocation] = useState(initialValues?.location || '');
+  const [deadline, setDeadline] = useState(initialValues?.deadline || '');
+  const [fundingType, setFundingType] = useState(initialValues?.fundingType || '');
+  const [fundingAmount, setFundingAmount] = useState(initialValues?.fundingAmount || '');
+  const [applicationUrl, setApplicationUrl] = useState(initialValues?.applicationUrl || '');
+  const [sourceUrl, setSourceUrl] = useState(initialValues?.sourceUrl || '');
+  const [contactInfo, setContactInfo] = useState(initialValues?.contactInfo || '');
+
+  // Resource fields
+  const [intendedAudience, setIntendedAudience] = useState(initialValues?.intendedAudience || '');
+  const [subjectOrTopic, setSubjectOrTopic] = useState(initialValues?.subjectOrTopic || '');
+  const [accessUrl, setAccessUrl] = useState(initialValues?.accessUrl || '');
+  const [originalSource, setOriginalSource] = useState(initialValues?.originalSource || '');
+
+  // Skill fields
+  const [learningOutcomes, setLearningOutcomes] = useState(initialValues?.learningOutcomes || '');
+  const [learningLevel, setLearningLevel] = useState<ContentSkillLevel | ''>(initialValues?.learningLevel || '');
+  const [relatedLearningResources, setRelatedLearningResources] = useState(
+    initialValues?.relatedLearningResources || ''
+  );
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [showResubmitConfirm, setShowResubmitConfirm] = useState(false);
+  const isBusy = submitting || savingDraft || resubmitting;
+
+  const validateClient = (): string | null => {
+    if (title.trim().length < 3) {
+      return `${contentType === 'skill' ? 'Skill name' : 'Title'} must be at least 3 characters.`;
+    }
+    if (!category) {
+      return `Please select a ${contentType} category.`;
+    }
+    if (description.trim().length < 20) {
+      return 'Please provide a clear description (at least 20 characters).';
+    }
+
+    if (contributorEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contributorEmail.trim())) {
+      return 'Please enter a valid email address or leave your contact email blank.';
+    }
+
+    if (contentType === 'opportunity') {
+      if (organizationName.trim().length < 2) return 'Please enter the offering organisation or provider.';
+      if (eligibilityRequirements.trim().length < 10) return 'Please enter eligibility requirements (at least 10 characters).';
+      if (location.trim().length < 2) return 'Please specify location or availability.';
+      if (!getSafeExternalUrl(applicationUrl)) {
+        return 'Please enter a valid public official application URL starting with https:// or http://.';
+      }
+      if (!getSafeExternalUrl(sourceUrl)) {
+        return 'Please enter a valid public source or verification URL starting with https:// or http://.';
+      }
+    } else if (contentType === 'resource') {
+      if (!getSafeExternalUrl(accessUrl)) {
+        return 'Please enter a valid public access URL starting with https:// or http://.';
+      }
+      if (originalSource.trim().length < 2) return 'Please provide the original source or attribution.';
+    } else {
+      if (learningOutcomes.trim().length < 10) {
+        return 'Please describe what users can learn or achieve (at least 10 characters).';
+      }
+      if (!learningLevel) {
+        return 'Please select a recommended learning level.';
+      }
+    }
+
+    return null;
+  };
+
+  const buildDraftPayload = (): SaveDraftPayload => {
+    const payload: SaveDraftPayload = {
+      title: title.trim(),
+      category,
+      description: description.trim(),
+      contributorName: contributorName.trim() || undefined,
+      contributorEmail: contributorEmail.trim() || undefined
+    };
+
+    if (existingImageUrl) {
+      payload.imageUrl = existingImageUrl;
+    }
+
+    if (contentType === 'opportunity') {
+      payload.organizationName = organizationName.trim();
+      payload.eligibilityRequirements = eligibilityRequirements.trim();
+      payload.location = location.trim();
+      payload.deadline = deadline.trim() || '';
+      payload.fundingType = fundingType.trim() || '';
+      payload.fundingAmount = fundingAmount.trim() || '';
+      payload.applicationUrl = applicationUrl.trim();
+      payload.sourceUrl = sourceUrl.trim();
+      payload.contactInfo = contactInfo.trim() || '';
+      payload.additionalInfo = additionalInfo.trim() || '';
+    } else if (contentType === 'resource') {
+      payload.intendedAudience = intendedAudience.trim() || '';
+      payload.subjectOrTopic = subjectOrTopic.trim() || '';
+      payload.accessUrl = accessUrl.trim();
+      payload.originalSource = originalSource.trim();
+      payload.additionalInfo = additionalInfo.trim() || '';
+    } else {
+      payload.learningOutcomes = learningOutcomes.trim();
+      payload.learningLevel = (learningLevel || undefined) as ContentSkillLevel | undefined;
+      payload.relatedLearningResources = relatedLearningResources.trim() || '';
+      payload.additionalInfo = additionalInfo.trim() || '';
+    }
+
+    return payload;
+  };
+
+  const handleSaveChangesClick = async () => {
+    if (!onSaveDraft) return;
+    setError(null);
+    setDraftNotice(null);
+    if (contributorEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contributorEmail.trim())) {
+      setError('Please enter a valid email address or leave your contact email blank.');
+      return;
+    }
+    const res = await onSaveDraft(buildDraftPayload());
+    if (!res.ok) {
+      setError(res.error || 'Could not save your changes right now. Please try again.');
+      return;
+    }
+    setDraftNotice(res.message || 'Your changes have been saved. This submission has not been resubmitted yet.');
+  };
+
+  const handleConfirmResubmit = async () => {
+    if (!onResubmit) return;
+    setError(null);
+    setDraftNotice(null);
+    const res = await onResubmit(buildDraftPayload());
+    setShowResubmitConfirm(false);
+    if (!res.ok) {
+      setError(res.error || 'Could not resubmit your submission right now. Please try again.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setDraftNotice(null);
+
+    const validationError = validateClient();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    if (isEditMode) {
+      setShowResubmitConfirm(true);
+      return;
+    }
+
+    if (!acknowledgement) {
+      setError('Please review and acknowledge the Submission Manual first.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload: SubmitContentPayload = {
+        contentType,
+        title: title.trim(),
+        category,
+        description: description.trim(),
+        contributorName: contributorName.trim() || undefined,
+        contributorEmail: contributorEmail.trim() || undefined,
+        website: websiteHoneypot,
+        manualAcknowledged: true,
+        manualVersion: acknowledgement.manualVersion,
+        acknowledgedAt: acknowledgement.acknowledgedAt
+      };
+
+      if (contentType === 'opportunity') {
+        payload.organizationName = organizationName.trim();
+        payload.eligibilityRequirements = eligibilityRequirements.trim();
+        payload.location = location.trim();
+        payload.deadline = deadline.trim() || undefined;
+        payload.fundingType = fundingType.trim() || undefined;
+        payload.fundingAmount = fundingAmount.trim() || undefined;
+        payload.applicationUrl = applicationUrl.trim();
+        payload.sourceUrl = sourceUrl.trim();
+        payload.contactInfo = contactInfo.trim() || undefined;
+      } else if (contentType === 'resource') {
+        payload.intendedAudience = intendedAudience.trim() || undefined;
+        payload.subjectOrTopic = subjectOrTopic.trim() || undefined;
+        payload.accessUrl = accessUrl.trim();
+        payload.originalSource = originalSource.trim();
+        payload.additionalInfo = additionalInfo.trim() || undefined;
+      } else {
+        payload.learningOutcomes = learningOutcomes.trim();
+        payload.learningLevel = learningLevel as ContentSkillLevel;
+        payload.relatedLearningResources = relatedLearningResources.trim() || undefined;
+        payload.additionalInfo = additionalInfo.trim() || undefined;
+      }
+
+      const token = await getAuthToken();
+      const result = await submitContent(payload, token);
+
+      if (!result.success || !result.id) {
+        setError(result.error || 'Could not submit your content. Please try again.');
+        return;
+      }
+
+      onSuccess?.({
+        id: result.id,
+        contentType,
+        submittedAt: result.submittedAt || new Date().toISOString()
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-10 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 transition cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>{backLabel || (isEditMode ? 'Back to My Submissions' : 'Choose a different category')}</span>
+          </button>
+          <h1 className="mt-3 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+            {headingOverride || (isEditMode ? `Edit ${contentType === 'opportunity' ? 'Opportunity' : contentType === 'resource' ? 'Educational Resource' : 'Skill'} Submission` : meta.heading)}
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+            {subtitleOverride || (isEditMode ? 'Update the requested details below. Save your draft anytime or resubmit when ready for review.' : meta.subtitle)}
+          </p>
+        </div>
+
+        {acknowledgement && (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>Manual v{acknowledgement.manualVersion} acknowledged</span>
+          </div>
+        )}
+      </div>
+
+      {existingImageUrl && getSafeExternalUrl(existingImageUrl) && (
+        <div className="mt-6 flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4">
+          <img
+            src={getSafeExternalUrl(existingImageUrl)!}
+            alt="Existing submission attachment"
+            className="h-20 w-32 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+          />
+          <div className="text-xs space-y-1">
+            <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+              <ImageIcon className="h-4 w-4 text-[#006B3F] dark:text-emerald-400" />
+              <span>Existing Attachment Preserved</span>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300">
+              Your previously attached image will remain linked to this submission when you save or resubmit.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {draftNotice && (
+        <div
+          role="status"
+          className="mt-6 flex items-start gap-3 rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-sm text-emerald-800 dark:text-emerald-200"
+        >
+          <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5 text-[#006B3F] dark:text-emerald-400" />
+          <span>{draftNotice}</span>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-6 flex items-start gap-3 rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-sm text-rose-800 dark:text-rose-200"
+        >
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="mt-6 space-y-6" noValidate>
+        {/* Hidden honeypot for automated spam prevention */}
+        <div className="hidden" aria-hidden="true">
+          <label htmlFor="og-website-field">Leave this field empty</label>
+          <input
+            id="og-website-field"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={websiteHoneypot}
+            onChange={(e) => setWebsiteHoneypot(e.target.value)}
+          />
+        </div>
+
+        {/* Title / Skill Name + Category */}
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="sub-title" className={LABEL_CLASS}>
+              {contentType === 'skill' ? 'Skill Name' : 'Title'} <span className="text-rose-600">*</span>
+              {renderAttentionBadge('title')}
+            </label>
+            <input
+              id="sub-title"
+              type="text"
+              required
+              maxLength={200}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={
+                contentType === 'opportunity'
+                  ? 'e.g. Ghana National Scholarship 2027'
+                  : contentType === 'resource'
+                  ? 'e.g. Complete WASSCE Mathematics Study Guide'
+                  : 'e.g. Python Programming'
+              }
+              className={getInputClass('title')}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="sub-category" className={LABEL_CLASS}>
+              {contentType === 'opportunity'
+                ? 'Opportunity Category'
+                : contentType === 'resource'
+                ? 'Resource Category'
+                : 'Skill Category'}{' '}
+              <span className="text-rose-600">*</span>
+              {renderAttentionBadge('category')}
+            </label>
+            <select
+              id="sub-category"
+              required
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className={getInputClass('category')}
+            >
+              <option value="">Select a category...</option>
+              {contentType === 'opportunity' &&
+                OPPORTUNITY_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              {contentType === 'resource' &&
+                RESOURCE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              {contentType === 'skill' &&
+                SKILL_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Opportunity-specific fields */}
+        {contentType === 'opportunity' && (
+          <>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sub-org" className={LABEL_CLASS}>
+                  Organisation or Provider <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('organizationName')}
+                </label>
+                <input
+                  id="sub-org"
+                  type="text"
+                  required
+                  maxLength={200}
+                  value={organizationName}
+                  onChange={(e) => setOrganizationName(e.target.value)}
+                  placeholder="e.g. Ministry of Education, Mastercard Foundation"
+                  className={getInputClass('organizationName')}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sub-location" className={LABEL_CLASS}>
+                  Location or Availability <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('location')}
+                </label>
+                <input
+                  id="sub-location"
+                  type="text"
+                  required
+                  maxLength={200}
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g. Accra, Nationwide (Ghana), Remote / Online"
+                  className={getInputClass('location')}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="sub-description" className={LABEL_CLASS}>
+                Description <span className="text-rose-600">*</span>
+                {renderAttentionBadge('description')}
+              </label>
+              <textarea
+                id="sub-description"
+                rows={5}
+                required
+                maxLength={5000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Explain what the opportunity offers, key benefits, programme structure, and important details."
+                className={getInputClass('description')}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sub-eligibility" className={LABEL_CLASS}>
+                Eligibility Requirements <span className="text-rose-600">*</span>
+                {renderAttentionBadge('eligibilityRequirements')}
+              </label>
+              <textarea
+                id="sub-eligibility"
+                rows={4}
+                required
+                maxLength={3000}
+                value={eligibilityRequirements}
+                onChange={(e) => setEligibilityRequirements(e.target.value)}
+                placeholder="List who can apply (nationality, education level, age, experience, or required documents)."
+                className={getInputClass('eligibilityRequirements')}
+              />
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-3">
+              <div>
+                <label htmlFor="sub-deadline" className={LABEL_CLASS}>
+                  Deadline <span className="text-slate-400 font-normal">(optional)</span>
+                  {renderAttentionBadge('deadline')}
+                </label>
+                <input
+                  id="sub-deadline"
+                  type="text"
+                  maxLength={120}
+                  value={deadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  placeholder="e.g. 30 June 2027 or Rolling"
+                  className={getInputClass('deadline')}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sub-funding-type" className={LABEL_CLASS}>
+                  Funding Type <span className="text-slate-400 font-normal">(optional)</span>
+                  {renderAttentionBadge('fundingType')}
+                </label>
+                <select
+                  id="sub-funding-type"
+                  value={fundingType}
+                  onChange={(e) => setFundingType(e.target.value)}
+                  className={getInputClass('fundingType')}
+                >
+                  <option value="">Not specified / N/A</option>
+                  <option value="Fully Funded">Fully Funded</option>
+                  <option value="Partially Funded">Partially Funded</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Stipend">Stipend</option>
+                  <option value="Free">Free</option>
+                  <option value="Self-funded">Self-funded</option>
+                  <option value="Unpaid">Unpaid</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="sub-funding-amount" className={LABEL_CLASS}>
+                  Funding Amount <span className="text-slate-400 font-normal">(optional)</span>
+                  {renderAttentionBadge('fundingAmount')}
+                </label>
+                <input
+                  id="sub-funding-amount"
+                  type="text"
+                  maxLength={160}
+                  value={fundingAmount}
+                  onChange={(e) => setFundingAmount(e.target.value)}
+                  placeholder="e.g. Full tuition + GHS 1,500 stipend"
+                  className={getInputClass('fundingAmount')}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sub-app-url" className={LABEL_CLASS}>
+                  Official Application URL <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('applicationUrl')}
+                </label>
+                <input
+                  id="sub-app-url"
+                  type="url"
+                  required
+                  value={applicationUrl}
+                  onChange={(e) => setApplicationUrl(e.target.value)}
+                  placeholder="https://official-organisation.org/apply"
+                  className={getInputClass('applicationUrl')}
+                />
+                <p className={HINT_CLASS}>Direct link to the official application portal or page.</p>
+              </div>
+
+              <div>
+                <label htmlFor="sub-source-url" className={LABEL_CLASS}>
+                  Source or Verification URL <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('sourceUrl')}
+                </label>
+                <input
+                  id="sub-source-url"
+                  type="url"
+                  required
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                  placeholder="https://official-organisation.org/announcement"
+                  className={getInputClass('sourceUrl')}
+                />
+                <p className={HINT_CLASS}>Official announcement or page confirming the listing is genuine.</p>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="sub-contact" className={LABEL_CLASS}>
+                Contact Information <span className="text-slate-400 font-normal">(optional)</span>
+                {renderAttentionBadge('contactInfo')}
+              </label>
+              <input
+                id="sub-contact"
+                type="text"
+                maxLength={300}
+                value={contactInfo}
+                onChange={(e) => setContactInfo(e.target.value)}
+                placeholder="e.g. admissions@university.edu.gh or official enquiry desk"
+                className={getInputClass('contactInfo')}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Resource-specific fields */}
+        {contentType === 'resource' && (
+          <>
+            <div>
+              <label htmlFor="sub-description" className={LABEL_CLASS}>
+                Description <span className="text-rose-600">*</span>
+                {renderAttentionBadge('description')}
+              </label>
+              <textarea
+                id="sub-description"
+                rows={5}
+                required
+                maxLength={5000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Clearly explain the purpose of this resource, what it covers, and how learners can benefit from it."
+                className={getInputClass('description')}
+              />
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sub-audience" className={LABEL_CLASS}>
+                  Intended Audience <span className="text-slate-400 font-normal">(optional)</span>
+                  {renderAttentionBadge('intendedAudience')}
+                </label>
+                <input
+                  id="sub-audience"
+                  type="text"
+                  maxLength={500}
+                  value={intendedAudience}
+                  onChange={(e) => setIntendedAudience(e.target.value)}
+                  placeholder="e.g. SHS students, undergraduates, early-career developers"
+                  className={getInputClass('intendedAudience')}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sub-topic" className={LABEL_CLASS}>
+                  Subject or Topic <span className="text-slate-400 font-normal">(optional)</span>
+                  {renderAttentionBadge('subjectOrTopic')}
+                </label>
+                <input
+                  id="sub-topic"
+                  type="text"
+                  maxLength={200}
+                  value={subjectOrTopic}
+                  onChange={(e) => setSubjectOrTopic(e.target.value)}
+                  placeholder="e.g. Python, Business Plans, Career Prep"
+                  className={getInputClass('subjectOrTopic')}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sub-access-url" className={LABEL_CLASS}>
+                  Access URL <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('accessUrl')}
+                </label>
+                <input
+                  id="sub-access-url"
+                  type="url"
+                  required
+                  value={accessUrl}
+                  onChange={(e) => setAccessUrl(e.target.value)}
+                  placeholder="https://example.org/study-guide"
+                  className={getInputClass('accessUrl')}
+                />
+                <p className={HINT_CLASS}>Direct link where visitors can access or download the resource.</p>
+              </div>
+
+              <div>
+                <label htmlFor="sub-original-source" className={LABEL_CLASS}>
+                  Original Source or Attribution <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('originalSource')}
+                </label>
+                <input
+                  id="sub-original-source"
+                  type="text"
+                  required
+                  maxLength={300}
+                  value={originalSource}
+                  onChange={(e) => setOriginalSource(e.target.value)}
+                  placeholder="e.g. University of Ghana, Khan Academy, Author Name"
+                  className={getInputClass('originalSource')}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="sub-additional" className={LABEL_CLASS}>
+                Additional Information <span className="text-slate-400 font-normal">(optional)</span>
+                {renderAttentionBadge('additionalInfo')}
+              </label>
+              <textarea
+                id="sub-additional"
+                rows={3}
+                maxLength={3000}
+                value={additionalInfo}
+                onChange={(e) => setAdditionalInfo(e.target.value)}
+                placeholder="Format (PDF, video, web app), free/paid access note, language, or usage tips."
+                className={getInputClass('additionalInfo')}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Skill-specific fields */}
+        {contentType === 'skill' && (
+          <>
+            <div>
+              <label htmlFor="sub-description" className={LABEL_CLASS}>
+                Description <span className="text-rose-600">*</span>
+                {renderAttentionBadge('description')}
+              </label>
+              <textarea
+                id="sub-description"
+                rows={4}
+                required
+                maxLength={5000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Define the skill clearly and explain why it matters for careers or businesses in Ghana."
+                className={getInputClass('description')}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sub-outcomes" className={LABEL_CLASS}>
+                What Users Can Learn or Achieve <span className="text-rose-600">*</span>
+                {renderAttentionBadge('learningOutcomes')}
+              </label>
+              <textarea
+                id="sub-outcomes"
+                rows={4}
+                required
+                maxLength={3000}
+                value={learningOutcomes}
+                onChange={(e) => setLearningOutcomes(e.target.value)}
+                placeholder="Describe practical outcomes, tasks, or career pathways enabled by mastering this skill (one point per line works well)."
+                className={getInputClass('learningOutcomes')}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sub-level" className={LABEL_CLASS}>
+                Recommended Learning Level <span className="text-rose-600">*</span>
+                {renderAttentionBadge('learningLevel')}
+              </label>
+              <select
+                id="sub-level"
+                required
+                value={learningLevel}
+                onChange={(e) => setLearningLevel(e.target.value as ContentSkillLevel | '')}
+                className={getInputClass('learningLevel')}
+              >
+                <option value="">Select learning level...</option>
+                <option value="beginner">Beginner</option>
+                <option value="intermediate">Intermediate</option>
+                <option value="advanced">Advanced</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sub-related-resources" className={LABEL_CLASS}>
+                Related Learning Resources <span className="text-slate-400 font-normal">(optional)</span>
+                {renderAttentionBadge('relatedLearningResources')}
+              </label>
+              <textarea
+                id="sub-related-resources"
+                rows={3}
+                maxLength={3000}
+                value={relatedLearningResources}
+                onChange={(e) => setRelatedLearningResources(e.target.value)}
+                placeholder="Optionally list helpful resource titles and https:// links (one per line)."
+                className={getInputClass('relatedLearningResources')}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sub-additional" className={LABEL_CLASS}>
+                Additional Information <span className="text-slate-400 font-normal">(optional)</span>
+                {renderAttentionBadge('additionalInfo')}
+              </label>
+              <textarea
+                id="sub-additional"
+                rows={3}
+                maxLength={3000}
+                value={additionalInfo}
+                onChange={(e) => setAdditionalInfo(e.target.value)}
+                placeholder="Any useful tools, certifications, prerequisites, or local demand context."
+                className={getInputClass('additionalInfo')}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Contributor details */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-5">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            Your Details <span className="font-normal text-slate-500 dark:text-slate-400">(optional)</span>
+          </h3>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Providing an email helps our editorial team follow up if we need clarification while reviewing your submission.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="sub-contrib-name" className={LABEL_CLASS}>
+                Your Name
+              </label>
+              <input
+                id="sub-contrib-name"
+                type="text"
+                maxLength={160}
+                value={contributorName}
+                onChange={(e) => setContributorName(e.target.value)}
+                placeholder="Optional"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label htmlFor="sub-contrib-email" className={LABEL_CLASS}>
+                Contact Email
+              </label>
+              <input
+                id="sub-contrib-email"
+                type="email"
+                maxLength={254}
+                value={contributorEmail}
+                onChange={(e) => setContributorEmail(e.target.value)}
+                placeholder="you@example.com"
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+        </div>
+
+        {isEditMode ? (
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              <strong>Save Changes</strong> keeps your submission in <em>Correction Requested</em> so you can finish later.{' '}
+              <strong>Resubmit for Review</strong> sends it back to our editorial team.
+            </p>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleSaveChangesClick}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-3 text-sm font-bold text-slate-800 dark:text-slate-100 transition hover:bg-slate-50 dark:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+              >
+                {savingDraft ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Saving Changes...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-4 w-4" />
+                    <span>Save Changes</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] px-6 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer shadow-xs"
+              >
+                {resubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Resubmitting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4 text-[#FCD116]" />
+                    <span>Resubmit for Review</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              All submissions are saved as <strong>Pending Review</strong> and verified by an administrator before publication.
+            </p>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-500 px-6 py-3.5 text-sm font-bold text-white dark:text-slate-950 transition hover:bg-slate-800 dark:hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Submitting for Review...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  <span>{meta.submitLabel}</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </form>
+
+      {showResubmitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="resubmit-confirm-title"
+            className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-2xl space-y-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[#006B3F] dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Send className="w-5 h-5" />
+              </div>
+              <button
+                type="button"
+                disabled={resubmitting}
+                onClick={() => setShowResubmitConfirm(false)}
+                aria-label="Close confirmation"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h2
+                id="resubmit-confirm-title"
+                className="text-lg font-extrabold text-slate-900 dark:text-white"
+              >
+                Resubmit for Review?
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Are you sure you want to resubmit this submission for review? Your updated information will be sent to the Opportunity Ghana review team.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={resubmitting}
+                onClick={() => setShowResubmitConfirm(false)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resubmitting}
+                onClick={handleConfirmResubmit}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {resubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Resubmitting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5 text-[#FCD116]" />
+                    <span>Confirm &amp; Resubmit</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

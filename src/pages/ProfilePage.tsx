@@ -4,6 +4,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ResourcesService } from '../services/resourcesService';
 import { OpportunitiesService } from '../services/opportunitiesService';
 import { SavedService } from '../services/savedService';
+import { listMySubmissions } from '../services/contentSubmissionsService';
 import {
   CloudflareR2Service,
   validateR2ImageFile,
@@ -11,7 +12,7 @@ import {
 } from '../services/cloudflareR2Service';
 import { optimizeImageFile } from '../utils/imageOptimizer';
 import { GHANA_REGIONS, EDUCATION_LEVELS } from '../data/categories';
-import { Resource, Opportunity } from '../types/database';
+import { Resource, Opportunity, ContentSubmission } from '../types/database';
 import {
   User as UserIcon,
   Shield,
@@ -37,7 +38,8 @@ import {
   RotateCw,
   Edit3,
   Check,
-  X
+  X,
+  FileText
 } from 'lucide-react';
 
 interface ProfilePageProps {
@@ -45,11 +47,12 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
-  const { currentUser, logout, updateCurrentUserProfile, isFirebaseActive, isAdmin, isEditorOrAdmin } = useAuth();
+  const { currentUser, logout, updateCurrentUserProfile, getIdToken, isFirebaseActive, isAdmin, isEditorOrAdmin } = useAuth();
   const { isInstalled, isInstallable, isIOS, install } = usePWAInstall();
 
   const [mySubmissions, setMySubmissions] = useState<Resource[]>([]);
   const [myOpportunities, setMyOpportunities] = useState<Opportunity[]>([]);
+  const [myCommunitySubmissions, setMyCommunitySubmissions] = useState<ContentSubmission[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
   const [savedCount, setSavedCount] = useState<number>(() => SavedService.getSavedIds().length);
 
@@ -77,6 +80,37 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
     course: ''
   });
 
+  // Notification preferences state
+  const [notifSaving, setNotifSaving] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const inAppNotifEnabled = currentUser?.notificationPreferences?.inAppSubmissionUpdates !== false;
+  const emailNotifEnabled = currentUser?.notificationPreferences?.emailSubmissionUpdates === true;
+
+  const handleToggleNotificationPref = async (
+    key: 'inAppSubmissionUpdates' | 'emailSubmissionUpdates',
+    nextValue: boolean
+  ) => {
+    if (!currentUser || notifSaving) return;
+    setNotifSaving(true);
+    setNotifFeedback(null);
+    const nextPrefs = {
+      inAppSubmissionUpdates: key === 'inAppSubmissionUpdates' ? nextValue : inAppNotifEnabled,
+      emailSubmissionUpdates: key === 'emailSubmissionUpdates' ? nextValue : emailNotifEnabled
+    };
+    try {
+      await updateCurrentUserProfile({ notificationPreferences: nextPrefs });
+      setNotifFeedback({ type: 'success', message: 'Notification preferences saved.' });
+      setTimeout(() => setNotifFeedback(null), 3500);
+    } catch (err: any) {
+      setNotifFeedback({
+        type: 'error',
+        message: err?.message || 'Could not save notification preferences. Please try again.'
+      });
+    } finally {
+      setNotifSaving(false);
+    }
+  };
+
   useEffect(() => {
     setAvatarLoadFailed(false);
   }, [currentUser?.photoURL]);
@@ -103,11 +137,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
       setLoadingSubmissions(true);
       Promise.all([
         ResourcesService.getUserSubmissions(currentUser.id, currentUser.email),
-        OpportunitiesService.getUserSubmissions(currentUser.id, currentUser.email)
+        OpportunitiesService.getUserSubmissions(currentUser.id, currentUser.email),
+        getIdToken()
+          .then((tok) => (tok ? listMySubmissions(tok).then((r) => r.items || []) : []))
+          .catch(() => [])
       ])
-        .then(([resItems, oppItems]) => {
+        .then(([resItems, oppItems, communityItems]) => {
           setMySubmissions(resItems);
           setMyOpportunities(oppItems);
+          setMyCommunitySubmissions(communityItems);
         })
         .catch((err) => console.warn('Failed to load user submissions', err))
         .finally(() => setLoadingSubmissions(false));
@@ -609,6 +647,42 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
         )}
       </div>
 
+      {/* My Submissions Quick Access */}
+      <div className="bg-white dark:bg-[#141B29] rounded-3xl p-6 sm:p-8 border border-slate-200/90 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#006B3F] dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <FileText className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                My Submissions
+              </h3>
+              {myCommunitySubmissions.filter((s) => s.status === 'changes_requested').length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                  {myCommunitySubmissions.filter((s) => s.status === 'changes_requested').length} correction
+                  {myCommunitySubmissions.filter((s) => s.status === 'changes_requested').length === 1 ? '' : 's'} requested
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {myCommunitySubmissions.length > 0
+                ? `You have ${myCommunitySubmissions.length} content submission${myCommunitySubmissions.length === 1 ? '' : 's'}. Track review status or edit items needing corrections.`
+                : 'Track opportunities, educational resources, and skills you submit for review.'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('/my-submissions')}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-xs font-bold shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
+        >
+          <span>Manage Submissions</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
+
       {/* Saved Opportunities Quick Access */}
       <div className="bg-white dark:bg-[#141B29] rounded-3xl p-6 sm:p-8 border border-slate-200/90 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">
         <div className="flex items-center gap-3">
@@ -632,6 +706,114 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
           <span>View Saved Items</span>
           <ArrowRight className="w-4 h-4" />
         </button>
+      </div>
+
+      {/* Submission Notification Preferences */}
+      <div
+        id="notification-preferences"
+        className="bg-white dark:bg-[#141B29] rounded-3xl p-6 sm:p-8 border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-5 transition-colors"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#006B3F] dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Notification Preferences
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Choose how you want to be notified about status updates on your submitted content.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/notifications')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors self-start sm:self-auto cursor-pointer"
+          >
+            <span>View Notification History</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {/* In-app toggle */}
+          <div className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+            <div className="space-y-0.5">
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                In-App Submission Notifications
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Receive real-time alerts in the navigation bell when your submissions are received, under review, approved, declined, need corrections, or published.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={inAppNotifEnabled}
+              aria-label="Toggle in-app submission notifications"
+              disabled={notifSaving}
+              onClick={() => handleToggleNotificationPref('inAppSubmissionUpdates', !inAppNotifEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
+                inAppNotifEnabled ? 'bg-[#006B3F]' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  inAppNotifEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Email toggle */}
+          <div className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+            <div className="space-y-0.5">
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Email Notifications for Submissions
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Save your preference for submission-status emails. Email delivery for individual submissions is separate from Opportunity Ghana subscription alerts and is not yet active.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={emailNotifEnabled}
+              aria-label="Toggle email submission notifications"
+              disabled={notifSaving}
+              onClick={() => handleToggleNotificationPref('emailSubmissionUpdates', !emailNotifEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
+                emailNotifEnabled ? 'bg-[#006B3F]' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  emailNotifEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {notifFeedback && (
+          <div
+            className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+              notifFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-900/50'
+            }`}
+          >
+            {notifFeedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{notifFeedback.message}</span>
+          </div>
+        )}
       </div>
 
       {/* Historical Submissions (Read-Only Status Tracking for Existing Records) */}

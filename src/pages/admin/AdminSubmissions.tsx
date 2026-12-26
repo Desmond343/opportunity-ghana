@@ -1,12 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { Opportunity, Resource, Submission, DuplicateMatch } from '../../types/database';
+import { Opportunity, Resource, Submission, DuplicateMatch, ContentSubmission, Skill } from '../../types/database';
 import { OpportunitiesService } from '../../services/opportunitiesService';
 import { ResourcesService } from '../../services/resourcesService';
+import { SkillsService } from '../../services/skillsService';
 import { AdminService } from '../../services/adminService';
 import { CloudflareR2Service } from '../../services/cloudflareR2Service';
+import {
+  listAdminContentSubmissions,
+  updateAdminContentSubmission,
+  publishAdminContentSubmission
+} from '../../services/contentSubmissionsService';
+import { getSafeExternalUrl } from '../../utils/urlValidation';
+import {
+  EDITABLE_SUBMISSION_FIELDS_BY_TYPE,
+  computeSubmissionFieldChanges,
+  getFieldLabel
+} from '../../utils/submissionDiff';
 import { detectDuplicates } from '../../services/duplicateDetection';
 import { useAuth } from '../../services/authContext';
-import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES } from '../../data/categories';
+import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
 import {
   Inbox,
   Compass,
@@ -36,17 +48,24 @@ import {
   Check,
   FileText,
   Lock,
-  RotateCw
+  RotateCw,
+  Lightbulb,
+  MessageSquarePlus,
+  Bell,
+  RotateCcw,
+  History,
+  GitCompare
 } from 'lucide-react';
 
 interface AdminSubmissionsProps {
   onNavigate: (path: string) => void;
 }
 
-type UnifiedSubmissionType = 'opportunity' | 'resource' | 'partner';
+type UnifiedSubmissionType = 'opportunity' | 'resource' | 'skill' | 'partner';
 
 interface UnifiedSubmissionItem {
   id: string;
+  source: 'legacy' | 'community';
   type: UnifiedSubmissionType;
   title: string;
   providerName: string;
@@ -54,7 +73,7 @@ interface UnifiedSubmissionItem {
   submittedByName: string;
   submittedByEmail: string;
   submittedAt: string;
-  status: 'pending' | 'approved' | 'rejected' | 'changes_requested';
+  status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'changes_requested' | 'resubmitted';
   rejectionReason?: string;
   adminNotes?: string;
   location?: string;
@@ -62,22 +81,39 @@ interface UnifiedSubmissionItem {
   imageUrl?: string;
   imageStorageKey?: string;
   pendingImageKey?: string;
+  manualVersion?: string;
+  acknowledgedAt?: string;
+  publishedEntityId?: string;
+  lastNotificationEvent?: string;
+  lastNotificationStatus?: 'sent' | 'skipped' | 'failed';
+  lastNotificationAt?: string;
+  lastNotificationError?: string;
   originalOpp?: Opportunity;
   originalRes?: Resource;
   originalPartner?: Submission;
+  originalContentSub?: ContentSubmission;
+}
+
+function formatNotifFeedback(notification?: { status: 'sent' | 'skipped' | 'failed'; reason?: string; error?: string }): string {
+  if (!notification) return '';
+  if (notification.status === 'sent') return ' Contributor notification sent.';
+  if (notification.status === 'skipped') return ` Notification skipped${notification.reason ? ` (${notification.reason})` : '.'}`;
+  return ` Notification failed${notification.error ? ` (${notification.error})` : ''} — review action was saved.`;
 }
 
 export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }) => {
-  const { currentUser, isEditorOrAdmin } = useAuth();
+  const { currentUser, isEditorOrAdmin, getIdToken } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [partnerSubs, setPartnerSubs] = useState<Submission[]>([]);
+  const [communitySubs, setCommunitySubs] = useState<ContentSubmission[]>([]);
+  const [communityLoadError, setCommunityLoadError] = useState<string | null>(null);
 
   // Filters
-  const [typeFilter, setTypeFilter] = useState<'all' | 'opportunity' | 'resource' | 'partner'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'changes_requested'>('pending');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'opportunity' | 'resource' | 'skill' | 'partner'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'under_review' | 'resubmitted' | 'approved' | 'rejected' | 'changes_requested'>('pending');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all');
   const [search, setSearch] = useState('');
@@ -86,12 +122,15 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   const [selectedItem, setSelectedItem] = useState<UnifiedSubmissionItem | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState<any>({});
+  const [reviewTab, setReviewTab] = useState<'latest' | 'compare' | 'original' | 'history'>('latest');
 
   // Confirmations
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [showRejectConfirm, setShowRejectConfirm] = useState(false);
+  const [showChangesConfirm, setShowChangesConfirm] = useState(false);
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [adminNotesInput, setAdminNotesInput] = useState('');
+  const [selectedCorrectionFields, setSelectedCorrectionFields] = useState<string[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [actionNotification, setActionNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -101,15 +140,31 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
   const loadAllData = async () => {
     setLoading(true);
+    setCommunityLoadError(null);
     try {
-      const [opps, resList, partners] = await Promise.all([
+      const tokenPromise = isEditorOrAdmin ? getIdToken().catch(() => null) : Promise.resolve(null);
+      const [opps, resList, partners, token] = await Promise.all([
         OpportunitiesService.getAll({ includeUnpublished: true }),
         ResourcesService.getAll({ includeUnpublished: true }),
-        AdminService.loadSubmissionsFromFirestore()
+        AdminService.loadSubmissionsFromFirestore(),
+        tokenPromise
       ]);
       setOpportunities(opps);
       setResources(resList);
       setPartnerSubs(partners);
+
+      if (token) {
+        try {
+          const commRes = await listAdminContentSubmissions(token);
+          setCommunitySubs(commRes.items || []);
+        } catch (commErr: any) {
+          console.warn('Failed to load community content submissions:', commErr?.message || commErr);
+          setCommunityLoadError(commErr?.message || 'Could not load community submissions queue.');
+          setCommunitySubs([]);
+        }
+      } else {
+        setCommunitySubs([]);
+      }
     } catch (e) {
       console.error('Failed to load submissions queue:', e);
     } finally {
@@ -119,7 +174,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
   useEffect(() => {
     loadAllData();
-  }, []);
+  }, [isEditorOrAdmin]);
 
   // Map to unified list
   const unifiedItems: UnifiedSubmissionItem[] = [];
@@ -139,6 +194,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
       unifiedItems.push({
         id: opp.id,
+        source: 'legacy',
         type: 'opportunity',
         title: opp.title,
         providerName: opp.organizationName || 'Offering Organization',
@@ -174,6 +230,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
       unifiedItems.push({
         id: res.id,
+        source: 'legacy',
         type: 'resource',
         title: res.title,
         providerName: res.providerName || 'Learning Provider',
@@ -198,6 +255,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   for (const p of partnerSubs) {
     unifiedItems.push({
       id: p.id,
+      source: 'legacy',
       type: 'partner',
       title: p.title,
       providerName: p.organizationName,
@@ -208,6 +266,46 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
       status: p.status === 'approved' ? 'approved' : p.status === 'rejected' ? 'rejected' : 'pending',
       adminNotes: p.notes,
       originalPartner: p
+    });
+  }
+
+  // 4. Community Content Submissions (Opportunities, Educational Resources, Skills) from /content_submissions
+  for (const cs of communitySubs) {
+    unifiedItems.push({
+      id: cs.id,
+      source: 'community',
+      type: cs.contentType,
+      title: cs.title,
+      providerName:
+        cs.contentType === 'opportunity'
+          ? cs.organizationName || 'Organization'
+          : cs.contentType === 'resource'
+          ? cs.originalSource || 'Resource Source'
+          : cs.learningLevel
+          ? `Level: ${cs.learningLevel.charAt(0).toUpperCase()}${cs.learningLevel.slice(1)}`
+          : 'Community Skill',
+      category: cs.category,
+      submittedByName: cs.contributorName || 'Community Contributor',
+      submittedByEmail: cs.contributorEmail || 'Not provided',
+      submittedAt: cs.submittedAt || cs.createdAt,
+      status: cs.status,
+      rejectionReason: cs.rejectionReason,
+      adminNotes: cs.adminNotes,
+      location:
+        cs.contentType === 'opportunity'
+          ? cs.location || 'Ghana'
+          : cs.contentType === 'resource'
+          ? cs.intendedAudience || 'All Learners'
+          : 'Skill Entry',
+      applicationUrl: cs.applicationUrl || cs.accessUrl || cs.primaryUrl,
+      manualVersion: cs.manualVersion,
+      acknowledgedAt: cs.acknowledgedAt,
+      publishedEntityId: cs.publishedEntityId,
+      lastNotificationEvent: cs.lastNotificationEvent,
+      lastNotificationStatus: cs.lastNotificationStatus,
+      lastNotificationAt: cs.lastNotificationAt,
+      lastNotificationError: cs.lastNotificationError,
+      originalContentSub: cs
     });
   }
 
@@ -223,11 +321,16 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     (i) => i.type === 'resource' && i.status === 'pending'
   ).length;
 
+  const pendingSkillsCount = unifiedItems.filter(
+    (i) => i.type === 'skill' && i.status === 'pending'
+  ).length;
+
   const pendingPartnerCount = unifiedItems.filter(
     (i) => i.type === 'partner' && i.status === 'pending'
   ).length;
 
-  const totalPendingCount = pendingOpportunitiesCount + pendingResourcesCount + pendingPartnerCount;
+  const totalPendingCount =
+    pendingOpportunitiesCount + pendingResourcesCount + pendingSkillsCount + pendingPartnerCount;
 
   // Filter pipeline
   const filteredSubmissions = unifiedItems.filter((item) => {
@@ -267,23 +370,64 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   const handleOpenReview = (item: UnifiedSubmissionItem) => {
     setSelectedItem(item);
     setIsEditing(false);
+    setReviewTab(item.status === 'resubmitted' ? 'compare' : 'latest');
     setShowApproveConfirm(false);
     setShowRejectConfirm(false);
+    setShowChangesConfirm(false);
     setModalError(null);
     setRejectionReasonInput(item.rejectionReason || '');
-    setAdminNotesInput(item.adminNotes || '');
+    setAdminNotesInput(item.originalContentSub?.correctionInstructions || item.adminNotes || '');
+    setSelectedCorrectionFields(
+      Array.isArray(item.originalContentSub?.correctionFields)
+        ? [...item.originalContentSub!.correctionFields!]
+        : []
+    );
 
     // Duplicate detection check
-    if (item.type === 'opportunity' && item.originalOpp) {
+    if (item.source === 'legacy' && item.type === 'opportunity' && item.originalOpp) {
       const publishedOpps = opportunities.filter((o) => o.status === 'published' && o.id !== item.id);
       const matches = detectDuplicates(item.originalOpp, publishedOpps, item.id);
+      setDuplicateMatches(matches.filter((m) => m.confidence >= 40));
+    } else if (item.source === 'community' && item.type === 'opportunity' && item.originalContentSub) {
+      const publishedOpps = opportunities.filter((o) => o.status === 'published');
+      const synthetic = {
+        id: item.id,
+        title: item.originalContentSub.title,
+        organizationName: item.originalContentSub.organizationName || '',
+        applicationUrl: item.originalContentSub.applicationUrl || ''
+      } as Opportunity;
+      const matches = detectDuplicates(synthetic, publishedOpps, item.id);
       setDuplicateMatches(matches.filter((m) => m.confidence >= 40));
     } else {
       setDuplicateMatches([]);
     }
 
     // Set initial edit data
-    if (item.type === 'opportunity' && item.originalOpp) {
+    if (item.source === 'community' && item.originalContentSub) {
+      const cs = item.originalContentSub;
+      setEditFormData({
+        title: cs.title,
+        category: cs.category,
+        description: cs.description,
+        organizationName: cs.organizationName || '',
+        eligibilityRequirements: cs.eligibilityRequirements || '',
+        location: cs.location || '',
+        deadline: cs.deadline || '',
+        fundingType: cs.fundingType || '',
+        fundingAmount: cs.fundingAmount || '',
+        applicationUrl: cs.applicationUrl || '',
+        sourceUrl: cs.sourceUrl || '',
+        contactInfo: cs.contactInfo || '',
+        intendedAudience: cs.intendedAudience || '',
+        subjectOrTopic: cs.subjectOrTopic || '',
+        accessUrl: cs.accessUrl || '',
+        originalSource: cs.originalSource || '',
+        learningOutcomes: cs.learningOutcomes || '',
+        learningLevel: cs.learningLevel || 'beginner',
+        relatedLearningResources: cs.relatedLearningResources || '',
+        additionalInfo: cs.additionalInfo || ''
+      });
+    } else if (item.type === 'opportunity' && item.originalOpp) {
       setEditFormData({
         title: item.originalOpp.title,
         organizationName: item.originalOpp.organizationName,
@@ -304,6 +448,108 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     }
   };
 
+  // Save edits to a community content submission without publishing yet
+  const handleSaveCommunityEdits = async () => {
+    if (!selectedItem || selectedItem.source !== 'community' || !isEditorOrAdmin) return;
+    setIsProcessing(true);
+    setModalError(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Authentication session expired. Please sign in again.');
+      const res = await updateAdminContentSubmission(token, selectedItem.id, {
+        ...editFormData,
+        adminNotes: adminNotesInput.trim()
+      });
+      if (res.item) {
+        setSelectedItem({
+          ...selectedItem,
+          title: res.item.title,
+          category: res.item.category,
+          adminNotes: res.item.adminNotes,
+          originalContentSub: res.item
+        });
+      }
+      setIsEditing(false);
+      setActionNotification({ message: 'Changes saved to submission record.', type: 'success' });
+      setTimeout(() => setActionNotification(null), 4000);
+      await loadAllData();
+    } catch (err: any) {
+      setModalError(err?.message || 'Could not save changes.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Handle Mark Under Review (community submissions)
+  const handleMarkUnderReview = async () => {
+    if (!selectedItem || selectedItem.source !== 'community' || !isEditorOrAdmin) return;
+    setIsProcessing(true);
+    setModalError(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Authentication session expired. Please sign in again.');
+      const res = await updateAdminContentSubmission(token, selectedItem.id, {
+        status: 'under_review',
+        adminNotes: adminNotesInput.trim()
+      });
+      if (res.item) {
+        setSelectedItem({
+          ...selectedItem,
+          status: res.item.status,
+          adminNotes: res.item.adminNotes,
+          lastNotificationEvent: res.item.lastNotificationEvent,
+          lastNotificationStatus: res.item.lastNotificationStatus,
+          lastNotificationAt: res.item.lastNotificationAt,
+          lastNotificationError: res.item.lastNotificationError,
+          originalContentSub: res.item
+        });
+      }
+      setActionNotification({
+        message: `Submission marked as Under Review.${formatNotifFeedback(res.notification)}`,
+        type: 'success'
+      });
+      setTimeout(() => setActionNotification(null), 5000);
+      await loadAllData();
+    } catch (err: any) {
+      setModalError(err?.message || 'Unable to mark submission as Under Review.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Handle Request Corrections (community submissions)
+  const handleRequestChanges = async () => {
+    if (!selectedItem || selectedItem.source !== 'community' || !isEditorOrAdmin) return;
+    if (adminNotesInput.trim().length < 5) {
+      setModalError('Please describe the corrections requested (at least 5 characters).');
+      return;
+    }
+    setIsProcessing(true);
+    setModalError(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Authentication session expired. Please sign in again.');
+      const res = await updateAdminContentSubmission(token, selectedItem.id, {
+        status: 'changes_requested',
+        adminNotes: adminNotesInput.trim(),
+        correctionInstructions: adminNotesInput.trim(),
+        correctionFields: selectedCorrectionFields
+      });
+      setActionNotification({
+        message: `Corrections requested. Submission moved to Changes Requested.${formatNotifFeedback(res.notification)}`,
+        type: 'success'
+      });
+      setTimeout(() => setActionNotification(null), 5000);
+      setShowChangesConfirm(false);
+      setSelectedItem(null);
+      await loadAllData();
+    } catch (err: any) {
+      setModalError(err?.message || 'Unable to request corrections.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   // Handle Approve & Publish
   const handleApproveAndPublish = async () => {
     if (!selectedItem || !currentUser || !isEditorOrAdmin) return;
@@ -311,6 +557,42 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     setIsProcessing(true);
     setModalError(null);
     try {
+      // Community content_submissions publishing path
+      if (selectedItem.source === 'community' && selectedItem.originalContentSub) {
+        const token = await getIdToken();
+        if (!token) throw new Error('Authentication session expired. Please sign in again.');
+
+        if (isEditing) {
+          await updateAdminContentSubmission(token, selectedItem.id, {
+            ...editFormData,
+            adminNotes: adminNotesInput.trim()
+          });
+        } else if (adminNotesInput.trim() !== (selectedItem.adminNotes || '')) {
+          await updateAdminContentSubmission(token, selectedItem.id, {
+            adminNotes: adminNotesInput.trim()
+          });
+        }
+
+        const pubRes = await publishAdminContentSubmission(token, selectedItem.id);
+
+        // Keep local SkillsService cache in sync when a skill submission is published
+        if (pubRes.collection === 'skills' && pubRes.publishedEntity) {
+          try {
+            SkillsService.saveSkill(pubRes.publishedEntity as Skill);
+          } catch {}
+        }
+
+        setActionNotification({
+          message: `Submission approved and published to ${pubRes.collection}! It is now live on Opportunity Ghana.${formatNotifFeedback(pubRes.notification)}`,
+          type: 'success'
+        });
+        setTimeout(() => setActionNotification(null), 6000);
+        setShowApproveConfirm(false);
+        setSelectedItem(null);
+        await loadAllData();
+        return;
+      }
+
       const adminCreds = {
         uid: currentUser.id,
         email: currentUser.email,
@@ -401,34 +683,46 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     setIsProcessing(true);
     setModalError(null);
     try {
-      const adminCreds = {
-        uid: currentUser.id,
-        email: currentUser.email,
-        name: currentUser.name || 'Administrator'
-      };
+      let notifSuffix = '';
+      if (selectedItem.source === 'community') {
+        const token = await getIdToken();
+        if (!token) throw new Error('Authentication session expired. Please sign in again.');
+        const res = await updateAdminContentSubmission(token, selectedItem.id, {
+          status: 'rejected',
+          rejectionReason: rejectionReasonInput.trim(),
+          adminNotes: adminNotesInput.trim()
+        });
+        notifSuffix = formatNotifFeedback(res.notification);
+      } else {
+        const adminCreds = {
+          uid: currentUser.id,
+          email: currentUser.email,
+          name: currentUser.name || 'Administrator'
+        };
 
-      if (selectedItem.type === 'opportunity') {
-        await OpportunitiesService.reviewSubmission(
-          selectedItem.id,
-          'rejected',
-          adminCreds,
-          rejectionReasonInput.trim(),
-          adminNotesInput.trim() || undefined
-        );
-      } else if (selectedItem.type === 'resource') {
-        await ResourcesService.reviewSubmission(
-          selectedItem.id,
-          'rejected',
-          adminCreds,
-          rejectionReasonInput.trim(),
-          adminNotesInput.trim() || undefined
-        );
-      } else if (selectedItem.type === 'partner') {
-        AdminService.updateSubmissionStatus(selectedItem.id, 'rejected', rejectionReasonInput.trim());
+        if (selectedItem.type === 'opportunity') {
+          await OpportunitiesService.reviewSubmission(
+            selectedItem.id,
+            'rejected',
+            adminCreds,
+            rejectionReasonInput.trim(),
+            adminNotesInput.trim() || undefined
+          );
+        } else if (selectedItem.type === 'resource') {
+          await ResourcesService.reviewSubmission(
+            selectedItem.id,
+            'rejected',
+            adminCreds,
+            rejectionReasonInput.trim(),
+            adminNotesInput.trim() || undefined
+          );
+        } else if (selectedItem.type === 'partner') {
+          AdminService.updateSubmissionStatus(selectedItem.id, 'rejected', rejectionReasonInput.trim());
+        }
       }
 
       setActionNotification({
-        message: 'Submission rejected and recorded in database. It remains unpublished.',
+        message: `Submission rejected and recorded in database. It remains unpublished.${notifSuffix}`,
         type: 'success'
       });
       setTimeout(() => setActionNotification(null), 5000);
@@ -498,7 +792,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               {totalPendingCount}
             </p>
             <p className="text-[10px] text-amber-900 font-medium mt-1">
-              {pendingOpportunitiesCount} opps • {pendingResourcesCount} resources
+              {pendingOpportunitiesCount} opps • {pendingResourcesCount} resources • {pendingSkillsCount} skills
             </p>
           </div>
 
@@ -523,21 +817,21 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
           <div
             onClick={() => {
-              setTypeFilter('resource');
+              setTypeFilter('skill');
               setStatusFilter('pending');
             }}
             className="p-4 bg-slate-50 rounded-2xl border border-slate-200 hover:bg-slate-100/70 transition-all cursor-pointer"
           >
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Pending Courses
+                Pending Skills
               </span>
-              <BookOpen className="w-4 h-4 text-slate-400" />
+              <Lightbulb className="w-4 h-4 text-slate-400" />
             </div>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
-              {pendingResourcesCount}
+              {pendingSkillsCount}
             </p>
-            <p className="text-[10px] text-slate-500 mt-1">Bootcamps & certifications</p>
+            <p className="text-[10px] text-slate-500 mt-1">{pendingResourcesCount} pending resources</p>
           </div>
 
           <div
@@ -587,6 +881,13 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         </div>
       )}
 
+      {communityLoadError && (
+        <div className="p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 border bg-amber-50 text-amber-900 border-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{communityLoadError}</span>
+        </div>
+      )}
+
       {/* Filter and Control Bar (Requirement 18: Filters by Status, Type, Category, Date) */}
       <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/90 shadow-2xs space-y-4">
         {/* Top Filter Buttons for Type & Status */}
@@ -595,6 +896,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'pending', label: 'Pending Review', count: totalPendingCount },
+              { id: 'under_review', label: 'Under Review', count: unifiedItems.filter((i) => i.status === 'under_review').length },
+              { id: 'resubmitted', label: 'Resubmitted', count: unifiedItems.filter((i) => i.status === 'resubmitted').length },
+              { id: 'changes_requested', label: 'Changes Requested', count: unifiedItems.filter((i) => i.status === 'changes_requested').length },
               { id: 'approved', label: 'Approved & Published', count: unifiedItems.filter((i) => i.status === 'approved').length },
               { id: 'rejected', label: 'Rejected', count: unifiedItems.filter((i) => i.status === 'rejected').length },
               { id: 'all', label: 'All Submissions', count: unifiedItems.length }
@@ -626,6 +930,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               { id: 'all', label: 'All Types' },
               { id: 'opportunity', label: 'Opportunities' },
               { id: 'resource', label: 'Resources' },
+              { id: 'skill', label: 'Skills' },
               { id: 'partner', label: 'Partners' }
             ].map((t) => (
               <button
@@ -672,7 +977,12 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               ))}
               {RESOURCE_CATEGORIES.map((c) => (
                 <option key={`res-${c}`} value={c}>
-                  Course: {c}
+                  Resource: {c}
+                </option>
+              ))}
+              {SKILL_CATEGORIES.filter((c) => c !== 'All Categories').map((c) => (
+                <option key={`skl-${c}`} value={c}>
+                  Skill: {c}
                 </option>
               ))}
             </select>
@@ -743,11 +1053,14 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                               ? 'bg-emerald-50 text-[#006B3F] border border-emerald-200'
                               : sub.type === 'resource'
                               ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                              : sub.type === 'skill'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
                               : 'bg-slate-100 text-slate-700 border border-slate-200'
                           }`}
                         >
                           {sub.type === 'opportunity' && <Compass className="w-3 h-3 text-[#006B3F]" />}
                           {sub.type === 'resource' && <BookOpen className="w-3 h-3 text-purple-600" />}
+                          {sub.type === 'skill' && <Lightbulb className="w-3 h-3 text-sky-600" />}
                           {sub.type === 'partner' && <Building className="w-3 h-3 text-slate-500" />}
                           <span>{sub.type}</span>
                         </span>
@@ -771,30 +1084,74 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       </td>
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        {sub.status === 'pending' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            Pending Review
-                          </span>
-                        )}
-                        {sub.status === 'approved' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#006B3F] border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-[#006B3F]" />
-                            Published
-                          </span>
-                        )}
-                        {sub.status === 'rejected' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
-                            <XCircle className="w-3 h-3 text-rose-600" />
-                            Rejected
-                          </span>
-                        )}
-                        {sub.status === 'changes_requested' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
-                            <AlertCircle className="w-3 h-3 text-blue-600" />
-                            Changes Requested
-                          </span>
-                        )}
+                        <div className="space-y-1">
+                          {sub.status === 'pending' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                              <Clock className="w-3 h-3 text-amber-600" />
+                              Pending Review
+                            </span>
+                          )}
+                          {sub.status === 'under_review' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
+                              <Clock className="w-3 h-3 text-indigo-600" />
+                              Under Review
+                            </span>
+                          )}
+                          {sub.status === 'approved' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#006B3F] border border-emerald-200">
+                              <CheckCircle2 className="w-3 h-3 text-[#006B3F]" />
+                              Published
+                            </span>
+                          )}
+                          {sub.status === 'rejected' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
+                              <XCircle className="w-3 h-3 text-rose-600" />
+                              Rejected
+                            </span>
+                          )}
+                          {sub.status === 'changes_requested' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+                              <AlertCircle className="w-3 h-3 text-blue-600" />
+                              Changes Requested
+                            </span>
+                          )}
+                          {sub.status === 'resubmitted' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                              <RotateCcw className="w-3 h-3 text-teal-600" />
+                              Updated &amp; Resubmitted
+                            </span>
+                          )}
+                          {sub.source === 'community' &&
+                            sub.originalContentSub?.resubmissionCount &&
+                            sub.originalContentSub.resubmissionCount > 0 &&
+                            sub.status !== 'resubmitted' && (
+                              <div className="text-[10px] font-semibold text-teal-700">
+                                Resubmitted ×{sub.originalContentSub.resubmissionCount}
+                              </div>
+                            )}
+                          {sub.lastNotificationStatus && (
+                            <div
+                              className={`flex items-center gap-1 text-[10px] font-medium ${
+                                sub.lastNotificationStatus === 'sent'
+                                  ? 'text-emerald-700'
+                                  : sub.lastNotificationStatus === 'failed'
+                                  ? 'text-rose-600'
+                                  : 'text-slate-500'
+                              }`}
+                              title={sub.lastNotificationError || `Last notification: ${sub.lastNotificationEvent || ''}`}
+                            >
+                              <Bell className="w-2.5 h-2.5" />
+                              <span>
+                                Notif:{' '}
+                                {sub.lastNotificationStatus === 'sent'
+                                  ? 'Sent'
+                                  : sub.lastNotificationStatus === 'failed'
+                                  ? 'Failed'
+                                  : 'Skipped'}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -927,6 +1284,133 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                 </div>
               )}
 
+              {/* Manual Acknowledgement Badge for Community Submissions */}
+              {selectedItem.source === 'community' && selectedItem.manualVersion && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900">
+                  <div className="flex items-center gap-2 font-bold">
+                    <ShieldCheck className="w-4 h-4 text-[#006B3F] shrink-0" />
+                    <span>Submission Manual v{selectedItem.manualVersion} Acknowledged</span>
+                  </div>
+                  {selectedItem.acknowledgedAt && (
+                    <span className="text-[11px] text-emerald-800">
+                      Agreed on {new Date(selectedItem.acknowledgedAt).toLocaleString('en-GB')}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Resubmission Banner & Comparison Tabs for Community Submissions */}
+              {selectedItem.source === 'community' &&
+                selectedItem.originalContentSub &&
+                (() => {
+                  const cs = selectedItem.originalContentSub!;
+                  const hasResubmissionInfo =
+                    cs.status === 'resubmitted' ||
+                    Boolean(cs.resubmittedAt) ||
+                    (cs.resubmissionCount ?? 0) > 0 ||
+                    Boolean(cs.originalData) ||
+                    Boolean(cs.previousSubmissionData) ||
+                    (cs.submissionHistory && cs.submissionHistory.length > 0);
+                  if (!hasResubmissionInfo) return null;
+
+                  const diffs = computeSubmissionFieldChanges(
+                    cs.previousSubmissionData || cs.originalData,
+                    cs,
+                    cs.contentType
+                  );
+
+                  return (
+                    <div className="space-y-3">
+                      {(cs.status === 'resubmitted' || cs.resubmittedAt || (cs.correctionRequestCount ?? 0) > 0) && (
+                        <div className="p-4 rounded-2xl bg-teal-50/80 border border-teal-200 text-xs space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-extrabold text-teal-900">
+                              <RotateCcw className="w-4 h-4 text-teal-700" />
+                              <span>
+                                {cs.status === 'resubmitted'
+                                  ? 'Updated & Resubmitted — Ready for Review'
+                                  : 'Correction & Resubmission Activity'}
+                              </span>
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-teal-800">
+                              {cs.resubmissionCount ? (
+                                <span className="px-2 py-0.5 rounded-full bg-white border border-teal-200">
+                                  Resubmitted: {cs.resubmissionCount}×
+                                </span>
+                              ) : null}
+                              {cs.correctionRequestCount ? (
+                                <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800">
+                                  Corrections Requested: {cs.correctionRequestCount}×
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          {cs.resubmittedAt && (
+                            <p className="text-[11px] text-teal-800">
+                              Latest resubmission: <strong>{new Date(cs.resubmittedAt).toLocaleString('en-GB')}</strong>
+                            </p>
+                          )}
+                          {(cs.correctionInstructions || cs.adminNotes) && (
+                            <div className="p-2.5 rounded-xl bg-white/80 border border-teal-200/80 text-[11px] text-slate-800">
+                              <span className="font-bold text-slate-900">Previous correction instructions: </span>
+                              <span className="whitespace-pre-line">{cs.correctionInstructions || cs.adminNotes}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {!isEditing && (
+                        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setReviewTab('latest')}
+                            className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                              reviewTab === 'latest' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Latest Version
+                          </button>
+                          {(cs.previousSubmissionData || cs.originalData) && (
+                            <button
+                              type="button"
+                              onClick={() => setReviewTab('compare')}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                                reviewTab === 'compare' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              <GitCompare className="w-3.5 h-3.5 text-teal-600" />
+                              <span>Comparison ({diffs.length} changed)</span>
+                            </button>
+                          )}
+                          {cs.originalData && (
+                            <button
+                              type="button"
+                              onClick={() => setReviewTab('original')}
+                              className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                                reviewTab === 'original' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Original Submission
+                            </button>
+                          )}
+                          {cs.submissionHistory && cs.submissionHistory.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setReviewTab('history')}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                                reviewTab === 'history' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              <History className="w-3.5 h-3.5 text-slate-500" />
+                              <span>History ({cs.submissionHistory.length})</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
               {/* IN-MODAL EDITING FORM (Requirement 22) */}
               {isEditing ? (
                 <div className="p-5 bg-amber-50/50 rounded-2xl border border-amber-200 space-y-4 text-xs">
@@ -937,7 +1421,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2 space-y-1">
-                      <label className="font-bold text-slate-800">Title</label>
+                      <label className="font-bold text-slate-800">
+                        {selectedItem.type === 'skill' ? 'Skill Name' : 'Title'}
+                      </label>
                       <input
                         type="text"
                         value={editFormData.title || ''}
@@ -946,46 +1432,191 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       />
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-800">Provider / Organization</label>
-                      <input
-                        type="text"
-                        value={editFormData.organizationName || editFormData.providerName || ''}
-                        onChange={(e) => setEditFormData({ ...editFormData, organizationName: e.target.value, providerName: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                      />
-                    </div>
+                    {selectedItem.source === 'community' && selectedItem.type === 'opportunity' && (
+                      <>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Organisation / Provider</label>
+                          <input
+                            type="text"
+                            value={editFormData.organizationName || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, organizationName: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Category</label>
+                          <select
+                            value={editFormData.category || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          >
+                            {OPPORTUNITY_CATEGORIES.map((c) => (
+                              <option key={c.id} value={c.name}>{c.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Location / Availability</label>
+                          <input
+                            type="text"
+                            value={editFormData.location || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, location: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Deadline</label>
+                          <input
+                            type="text"
+                            value={editFormData.deadline || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, deadline: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Official Application URL</label>
+                          <input
+                            type="url"
+                            value={editFormData.applicationUrl || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Source / Verification URL</label>
+                          <input
+                            type="url"
+                            value={editFormData.sourceUrl || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, sourceUrl: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="font-bold text-slate-800">Eligibility Requirements</label>
+                          <textarea
+                            rows={2}
+                            value={editFormData.eligibilityRequirements || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, eligibilityRequirements: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-800">Category</label>
-                      <input
-                        type="text"
-                        value={editFormData.category || ''}
-                        onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                      />
-                    </div>
+                    {selectedItem.source === 'community' && selectedItem.type === 'resource' && (
+                      <>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Category</label>
+                          <select
+                            value={editFormData.category || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          >
+                            {RESOURCE_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Original Source / Attribution</label>
+                          <input
+                            type="text"
+                            value={editFormData.originalSource || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, originalSource: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="font-bold text-slate-800">Access URL</label>
+                          <input
+                            type="url"
+                            value={editFormData.accessUrl || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, accessUrl: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                    <div className="sm:col-span-2 space-y-1">
-                      <label className="font-bold text-slate-800">Application / Registration Link</label>
-                      <input
-                        type="url"
-                        value={editFormData.applicationUrl || editFormData.enrollmentUrl || ''}
-                        onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value, enrollmentUrl: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                      />
-                    </div>
+                    {selectedItem.source === 'community' && selectedItem.type === 'skill' && (
+                      <>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Skill Category</label>
+                          <select
+                            value={editFormData.category || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          >
+                            {SKILL_CATEGORIES.filter((c) => c !== 'All Categories').map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Recommended Level</label>
+                          <select
+                            value={editFormData.learningLevel || 'beginner'}
+                            onChange={(e) => setEditFormData({ ...editFormData, learningLevel: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          >
+                            <option value="beginner">Beginner</option>
+                            <option value="intermediate">Intermediate</option>
+                            <option value="advanced">Advanced</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="font-bold text-slate-800">What Users Can Learn or Achieve</label>
+                          <textarea
+                            rows={2}
+                            value={editFormData.learningOutcomes || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, learningOutcomes: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                    {editFormData.deadline !== undefined && (
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-800">Deadline</label>
-                        <input
-                          type="date"
-                          value={editFormData.deadline ? editFormData.deadline.split('T')[0] : ''}
-                          onChange={(e) => setEditFormData({ ...editFormData, deadline: e.target.value })}
-                          className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                        />
-                      </div>
+                    {selectedItem.source === 'legacy' && (
+                      <>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Provider / Organization</label>
+                          <input
+                            type="text"
+                            value={editFormData.organizationName || editFormData.providerName || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, organizationName: e.target.value, providerName: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-800">Category</label>
+                          <input
+                            type="text"
+                            value={editFormData.category || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="font-bold text-slate-800">Application / Registration Link</label>
+                          <input
+                            type="url"
+                            value={editFormData.applicationUrl || editFormData.enrollmentUrl || ''}
+                            onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value, enrollmentUrl: e.target.value })}
+                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                          />
+                        </div>
+                        {editFormData.deadline !== undefined && (
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Deadline</label>
+                            <input
+                              type="date"
+                              value={editFormData.deadline ? editFormData.deadline.split('T')[0] : ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, deadline: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                        )}
+                      </>
                     )}
 
                     <div className="sm:col-span-2 space-y-1">
@@ -997,6 +1628,148 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 leading-relaxed"
                       />
                     </div>
+                  </div>
+
+                  {selectedItem.source === 'community' && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={handleSaveCommunityEdits}
+                        className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {isProcessing ? 'Saving...' : 'Save Edits'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : selectedItem.source === 'community' &&
+                selectedItem.originalContentSub &&
+                reviewTab === 'compare' ? (
+                /* SIDE-BY-SIDE COMPARISON VIEW */
+                (() => {
+                  const cs = selectedItem.originalContentSub!;
+                  const baseline = cs.previousSubmissionData || cs.originalData;
+                  const changes = computeSubmissionFieldChanges(baseline, cs, cs.contentType);
+                  const fields = EDITABLE_SUBMISSION_FIELDS_BY_TYPE[cs.contentType] || [];
+                  const changedSet = new Set(changes.map((c) => c.field));
+                  return (
+                    <div className="space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-bold text-slate-900">
+                          Previous vs Updated Submission ({changes.length} field{changes.length === 1 ? '' : 's'} changed)
+                        </h4>
+                        <span className="text-[11px] text-slate-500">
+                          {cs.previousSubmissionData ? 'Comparing against prior version' : 'Comparing against original submission'}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600 font-bold">
+                              <th className="py-2.5 px-3 w-1/5">Field</th>
+                              <th className="py-2.5 px-3 w-2/5">Previous</th>
+                              <th className="py-2.5 px-3 w-2/5">Updated</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {fields.map((meta) => {
+                              const prevVal = String((baseline as any)?.[meta.key] ?? '').trim();
+                              const nextVal = String((cs as any)?.[meta.key] ?? '').trim();
+                              if (!prevVal && !nextVal) return null;
+                              const isChanged = changedSet.has(meta.key);
+                              return (
+                                <tr key={meta.key} className={isChanged ? 'bg-amber-50/70' : 'bg-white'}>
+                                  <td className="py-2.5 px-3 align-top font-bold text-slate-800">
+                                    <div>{meta.label}</div>
+                                    {isChanged && (
+                                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[10px] font-bold">
+                                        Changed
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 align-top text-slate-600 whitespace-pre-line break-words">
+                                    {prevVal || <span className="italic text-slate-400">(empty)</span>}
+                                  </td>
+                                  <td className={`py-2.5 px-3 align-top whitespace-pre-line break-words ${isChanged ? 'text-emerald-900 font-semibold' : 'text-slate-700'}`}>
+                                    {nextVal || <span className="italic text-slate-400">(empty)</span>}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : selectedItem.source === 'community' &&
+                selectedItem.originalContentSub &&
+                reviewTab === 'original' &&
+                selectedItem.originalContentSub.originalData ? (
+                /* ORIGINAL SUBMISSION SNAPSHOT */
+                (() => {
+                  const cs = selectedItem.originalContentSub!;
+                  const orig = cs.originalData!;
+                  const fields = EDITABLE_SUBMISSION_FIELDS_BY_TYPE[cs.contentType] || [];
+                  return (
+                    <div className="space-y-3 text-xs">
+                      <h4 className="font-bold text-slate-900">Original Submission Snapshot</h4>
+                      <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/60 overflow-hidden">
+                        {fields.map((meta) => {
+                          const val = String((orig as any)[meta.key] ?? '').trim();
+                          if (!val) return null;
+                          return (
+                            <div key={meta.key} className="p-3 grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-3">
+                              <span className="font-bold text-slate-700">{meta.label}</span>
+                              <span className="sm:col-span-2 text-slate-700 whitespace-pre-line break-words">{val}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : selectedItem.source === 'community' &&
+                selectedItem.originalContentSub &&
+                reviewTab === 'history' ? (
+                /* CHRONOLOGICAL HISTORY */
+                <div className="space-y-3 text-xs">
+                  <h4 className="font-bold text-slate-900">Submission History</h4>
+                  <div className="space-y-2.5">
+                    {(selectedItem.originalContentSub.submissionHistory || []).map((entry, idx) => (
+                      <div
+                        key={`${entry.event}-${entry.timestamp}-${idx}`}
+                        className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 capitalize">
+                            {entry.event.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {new Date(entry.timestamp).toLocaleString('en-GB')}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {entry.actor ? (
+                            <>Actor: <strong className="capitalize">{entry.actor}</strong></>
+                          ) : null}
+                          {entry.note ? `${entry.actor ? ' • ' : ''}${entry.note}` : ''}
+                        </div>
+                        {entry.changedFields && entry.changedFields.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {entry.changedFields.map((fk: string) => (
+                              <span
+                                key={fk}
+                                className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-900"
+                              >
+                                {getFieldLabel(selectedItem.originalContentSub!.contentType, fk)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : (
@@ -1177,24 +1950,128 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                     </div>
                   )}
 
+                  {/* Community Content Submission Details */}
+                  {selectedItem.originalContentSub && (
+                    <div className="space-y-4 text-xs">
+                      {selectedItem.originalContentSub.contentType === 'opportunity' && (
+                        <>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Deadline</span>
+                              <span className="font-bold text-slate-800">{selectedItem.originalContentSub.deadline || 'Not specified'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Funding Type</span>
+                              <span className="font-bold text-[#006B3F]">{selectedItem.originalContentSub.fundingType || 'Not specified'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Funding Amount</span>
+                              <span className="font-bold text-slate-800">{selectedItem.originalContentSub.fundingAmount || 'N/A'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Contact</span>
+                              <span className="font-bold text-slate-800 break-words">{selectedItem.originalContentSub.contactInfo || 'Not provided'}</span>
+                            </div>
+                          </div>
+                          {selectedItem.originalContentSub.eligibilityRequirements && (
+                            <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                              <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Eligibility Requirements</span>
+                              <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.eligibilityRequirements}</p>
+                            </div>
+                          )}
+                          {getSafeExternalUrl(selectedItem.originalContentSub.sourceUrl) && (
+                            <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+                              <div className="truncate pr-3 text-slate-700">
+                                <span className="font-bold mr-1">Verification Source:</span> {selectedItem.originalContentSub.sourceUrl}
+                              </div>
+                              <a
+                                href={getSafeExternalUrl(selectedItem.originalContentSub.sourceUrl)!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 shrink-0"
+                              >
+                                <span>Visit Source</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {selectedItem.originalContentSub.contentType === 'resource' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                          <div>
+                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Original Source</span>
+                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.originalSource || 'N/A'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Intended Audience</span>
+                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.intendedAudience || 'All Learners'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Subject / Topic</span>
+                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.subjectOrTopic || 'General'}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedItem.originalContentSub.contentType === 'skill' && (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Recommended Level</span>
+                              <span className="font-bold text-slate-800 capitalize">{selectedItem.originalContentSub.learningLevel || 'beginner'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Skill Category</span>
+                              <span className="font-bold text-slate-800">{selectedItem.originalContentSub.category}</span>
+                            </div>
+                          </div>
+                          {selectedItem.originalContentSub.learningOutcomes && (
+                            <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                              <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">What Users Can Learn or Achieve</span>
+                              <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.learningOutcomes}</p>
+                            </div>
+                          )}
+                          {selectedItem.originalContentSub.relatedLearningResources && (
+                            <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                              <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Related Learning Resources</span>
+                              <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.relatedLearningResources}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {selectedItem.originalContentSub.additionalInfo && (
+                        <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                          <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Additional Information</span>
+                          <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.additionalInfo}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Description Box */}
                   <div className="space-y-1.5">
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                       Submitted Description
                     </h4>
                     <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-200 whitespace-pre-line">
-                      {selectedItem.originalOpp?.description || selectedItem.originalRes?.description || 'No description provided.'}
+                      {selectedItem.originalContentSub?.description ||
+                        selectedItem.originalOpp?.description ||
+                        selectedItem.originalRes?.description ||
+                        'No description provided.'}
                     </p>
                   </div>
 
-                  {/* Application Link with Test Button */}
-                  {selectedItem.applicationUrl && (
+                  {/* Application / Access Link with Test Button */}
+                  {getSafeExternalUrl(selectedItem.applicationUrl) && (
                     <div className="flex items-center justify-between p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs">
                       <div className="truncate pr-3 text-emerald-950">
                         <span className="font-bold mr-1">Link:</span> {selectedItem.applicationUrl}
                       </div>
                       <a
-                        href={selectedItem.applicationUrl}
+                        href={getSafeExternalUrl(selectedItem.applicationUrl)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#006B3F] text-white font-bold hover:bg-[#005530] transition-colors shrink-0"
@@ -1220,6 +2097,35 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   <div>Database ID: <span className="text-slate-500">{selectedItem.id}</span></div>
                 </div>
 
+                {selectedItem.lastNotificationStatus && (
+                  <div
+                    className={`mt-2 p-2.5 rounded-xl border text-[11px] flex items-start gap-2 ${
+                      selectedItem.lastNotificationStatus === 'sent'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : selectedItem.lastNotificationStatus === 'failed'
+                        ? 'bg-rose-50 border-rose-200 text-rose-900'
+                        : 'bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        Last Contributor Notification:{' '}
+                        <span className="capitalize">{selectedItem.lastNotificationStatus}</span>
+                        {selectedItem.lastNotificationEvent ? ` (${selectedItem.lastNotificationEvent.replace('_', ' ')})` : ''}
+                      </p>
+                      {selectedItem.lastNotificationAt && (
+                        <p className="opacity-80">
+                          {new Date(selectedItem.lastNotificationAt).toLocaleString('en-GB')}
+                        </p>
+                      )}
+                      {selectedItem.lastNotificationError && (
+                        <p className="opacity-90">{selectedItem.lastNotificationError}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {selectedItem.rejectionReason && (
                   <div className="mt-2 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px]">
                     <strong>Recorded Rejection Reason:</strong> {selectedItem.rejectionReason}
@@ -1240,11 +2146,43 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
+                {selectedItem.source === 'community' &&
+                  !selectedItem.publishedEntityId &&
+                  selectedItem.status !== 'under_review' && (
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={handleMarkUnderReview}
+                      className="px-4 py-2 rounded-xl bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Clock className="w-4 h-4 text-indigo-600" />
+                      <span>Mark Under Review</span>
+                    </button>
+                  )}
+
+                {selectedItem.source === 'community' && !selectedItem.publishedEntityId && (
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => {
+                      setModalError(null);
+                      setShowChangesConfirm(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                  >
+                    <MessageSquarePlus className="w-4 h-4 text-blue-600" />
+                    <span>Request Corrections</span>
+                  </button>
+                )}
+
                 {/* Reject Button Trigger */}
                 <button
                   type="button"
                   disabled={isProcessing}
-                  onClick={() => setShowRejectConfirm(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setShowRejectConfirm(true);
+                  }}
                   className="px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <XCircle className="w-4 h-4 text-rose-600" />
@@ -1254,15 +2192,110 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                 {/* Approve & Publish Button Trigger */}
                 <button
                   type="button"
-                  disabled={isProcessing}
-                  onClick={() => setShowApproveConfirm(true)}
-                  className="px-6 py-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
+                  disabled={isProcessing || Boolean(selectedItem.publishedEntityId)}
+                  onClick={() => {
+                    setModalError(null);
+                    setShowApproveConfirm(true);
+                  }}
+                  className="px-6 py-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4 text-[#FCD116]" />
-                  <span>Approve & Publish</span>
+                  <span>{selectedItem.publishedEntityId ? 'Already Published' : 'Approve & Publish'}</span>
                 </button>
               </div>
             </div>
+
+            {/* REQUEST CORRECTIONS DIALOG (Community Submissions) */}
+            {showChangesConfirm && (
+              <div className="absolute inset-0 z-60 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
+                <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center mx-auto">
+                    <MessageSquarePlus className="w-6 h-6" />
+                  </div>
+                  <div className="text-center space-y-1">
+                    <h4 className="text-base font-bold text-slate-900">Request Corrections</h4>
+                    <p className="text-xs text-slate-600">
+                      Record what needs updating before <strong>"{selectedItem.title}"</strong> can be approved.
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-700 block">
+                      Correction Instructions <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={adminNotesInput}
+                      onChange={(e) => setAdminNotesInput(e.target.value)}
+                      placeholder="e.g. Please provide an active official verification URL and clarify eligibility criteria."
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  {selectedItem.source === 'community' && selectedItem.type !== 'partner' && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-bold text-slate-700 block">
+                        Highlight Fields Needing Attention <span className="font-normal text-slate-400">(optional)</span>
+                      </span>
+                      <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        {(EDITABLE_SUBMISSION_FIELDS_BY_TYPE[selectedItem.type] || []).map((f) => {
+                          const checked = selectedCorrectionFields.includes(f.key);
+                          return (
+                            <label
+                              key={f.key}
+                              className={`flex items-center gap-2 text-[11px] px-2 py-1 rounded-lg cursor-pointer transition ${
+                                checked ? 'bg-amber-100 text-amber-900 font-bold' : 'text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedCorrectionFields((prev) =>
+                                      prev.includes(f.key) ? prev : [...prev, f.key]
+                                    );
+                                  } else {
+                                    setSelectedCorrectionFields((prev) => prev.filter((k) => k !== f.key));
+                                  }
+                                }}
+                                className="rounded border-slate-300 text-[#006B3F] focus:ring-[#006B3F]"
+                              />
+                              <span className="truncate">{f.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {modalError && (
+                    <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>{modalError}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => {
+                        setModalError(null);
+                        setShowChangesConfirm(false);
+                      }}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={handleRequestChanges}
+                      className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {isProcessing ? 'Saving...' : 'Save Request'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* APPROVAL CONFIRMATION DIALOG (Requirement 12) */}
             {showApproveConfirm && (
