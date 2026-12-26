@@ -79,21 +79,35 @@ export function isPendingR2Path(path?: string | null): boolean {
   return PENDING_R2_PATH_REGEX.test(trimmed);
 }
 
+export function extractPendingR2Parts(
+  path?: string | null
+): { uid: string; submissionId: string; filename: string } | null {
+  if (!path || typeof path !== 'string') return null;
+  const trimmed = path.trim();
+  if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('//')) return null;
+  const match = PENDING_R2_PATH_REGEX.exec(trimmed);
+  if (!match) return null;
+  const [, uid, submissionId, filename] = match;
+  if (!SAFE_COVER_FILENAME_REGEX.test(filename) || filename.length > 160) return null;
+  return { uid, submissionId, filename };
+}
+
 /**
  * Verifies that a private Cloudflare R2 pending upload key belongs strictly
- * to the authenticated Firebase user UID with no path traversal segments.
+ * to the authenticated Firebase user UID (and exact submission ID when provided),
+ * with no path traversal segments.
  */
 export function isOwnedPendingR2Path(
   path: string | undefined | null,
-  userId: string
+  userId: string,
+  expectedSubmissionId?: string
 ): boolean {
-  if (!path || typeof path !== 'string' || !userId || typeof userId !== 'string') return false;
-  const trimmed = path.trim();
-  if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('//')) return false;
-  const match = PENDING_R2_PATH_REGEX.exec(trimmed);
-  if (!match) return false;
-  const [, ownerId, , filename] = match;
-  return ownerId === userId && SAFE_COVER_FILENAME_REGEX.test(filename) && filename.length <= 160;
+  if (!userId || typeof userId !== 'string') return false;
+  const parts = extractPendingR2Parts(path);
+  if (!parts) return false;
+  if (parts.uid !== userId) return false;
+  if (expectedSubmissionId !== undefined && parts.submissionId !== expectedSubmissionId) return false;
+  return true;
 }
 
 /**

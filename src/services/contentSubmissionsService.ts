@@ -16,6 +16,7 @@ export interface ManualAcknowledgement {
 }
 
 export interface SubmitContentPayload {
+  submissionId?: string;
   contentType: ContentSubmissionType;
   title: string;
   category: string;

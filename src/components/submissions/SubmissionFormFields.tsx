@@ -168,9 +168,22 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   const [coverUploadSuccess, setCoverUploadSuccess] = useState<string | null>(null);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [coverFieldKey, setCoverFieldKey] = useState(0);
-  const draftUploadIdRef = useRef<string>(
+  const canonicalSubmissionIdRef = useRef<string>(
     initialValues?.id ||
-      `draft_${contentType === 'opportunity' ? 'opp' : contentType === 'resource' ? 'res' : 'skl'}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      (() => {
+        const prefix =
+          contentType === 'opportunity' ? 'sub_opp' : contentType === 'resource' ? 'sub_res' : 'sub_skl';
+        const bytes = new Uint8Array(4);
+        if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+          globalThis.crypto.getRandomValues(bytes);
+        } else {
+          for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        const hex = Array.from(bytes)
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        return `${prefix}_${Date.now()}_${hex}`;
+      })()
   );
   // Tracks an already-uploaded private pending R2 file for the current selected File to prevent duplicate uploads on retry
   type PendingCoverUploadResult = {
@@ -254,7 +267,7 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
         throw new Error('Your sign-in session is required to upload a cover image. Please sign in and try again.');
       }
       const uploadResult = await CloudflareR2Service.uploadSubmissionImage(
-        draftUploadIdRef.current,
+        canonicalSubmissionIdRef.current,
         selectedCoverFile,
         {
           token,
@@ -477,6 +490,7 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       }
 
       const payload: SubmitContentPayload = {
+        submissionId: canonicalSubmissionIdRef.current,
         contentType,
         title: title.trim(),
         category,

@@ -255,6 +255,7 @@ function appendHistoryEntry(
 function validateCoverImageUpdates(
   contentType: ContentSubmissionType,
   userId: string,
+  submissionId: string,
   body: Record<string, any>,
   existing?: ContentSubmissionRecord,
   isCreate = false
@@ -338,10 +339,10 @@ function validateCoverImageUpdates(
     } else {
       const matchesExistingPending =
         !isCreate && existing?.pendingImageKey && existing.pendingImageKey === pendingTrimmed;
-      if (!matchesExistingPending && !isOwnedPendingR2Path(pendingTrimmed, userId)) {
+      if (!matchesExistingPending && !isOwnedPendingR2Path(pendingTrimmed, userId, submissionId)) {
         return {
           ok: false,
-          error: 'Pending cover image key is invalid or does not belong to your account.'
+          error: 'Pending cover image does not belong to this submission or account.'
         };
       }
       fields.pendingImageKey = pendingTrimmed;
@@ -427,7 +428,7 @@ function buildValidatedContributorUpdates(
     updates.contributorName = sanitizeText(body.contributorName, 160);
   }
 
-  const coverCheck = validateCoverImageUpdates(contentType, userId, body, existing, false);
+  const coverCheck = validateCoverImageUpdates(contentType, userId, existing.id, body, existing, false);
   if (!coverCheck.ok) {
     return { ok: false, error: coverCheck.error };
   }
@@ -823,7 +824,27 @@ export function createContentSubmissionsRouter() {
       const usableToken = bearerToken;
 
       const now = new Date().toISOString();
-      const submissionId = `${getIdPrefix(contentType)}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const expectedPrefix = `${getIdPrefix(contentType)}_`;
+      const requestedId = sanitizeText(body.submissionId, 100);
+      let submissionId: string;
+      if (requestedId) {
+        if (!SAFE_ID_REGEX.test(requestedId) || !requestedId.startsWith(expectedPrefix)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Invalid submission ID format.'
+          });
+        }
+        const collision = await getContentSubmissionByIdFromFirestore(requestedId, usableToken);
+        if (collision.ok && collision.item) {
+          return res.status(409).json({
+            success: false,
+            error: 'This submission ID already exists. Please refresh the form and try again.'
+          });
+        }
+        submissionId = requestedId;
+      } else {
+        submissionId = `${expectedPrefix}${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      }
 
       // Build strictly validated record (ignoring any client-supplied status/ownership/review/publish fields)
       const record: ContentSubmissionRecord = {
@@ -936,8 +957,8 @@ export function createContentSubmissionsRouter() {
         record.additionalInfo = sanitizeText(body.additionalInfo, 3000, true) || undefined;
       }
 
-      // 4b. Optional cover image validation (never mandatory; strictly enforces HTTPS and owner Storage path)
-      const coverValidation = validateCoverImageUpdates(contentType, verifiedUserId, body, undefined, true);
+      // 4b. Optional cover image validation (never mandatory; strictly enforces HTTPS and owner/submission Storage path)
+      const coverValidation = validateCoverImageUpdates(contentType, verifiedUserId, submissionId, body, undefined, true);
       if (!coverValidation.ok) {
         return res.status(400).json({ success: false, error: coverValidation.error });
       }

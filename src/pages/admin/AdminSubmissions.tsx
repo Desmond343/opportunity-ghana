@@ -5,6 +5,7 @@ import { ResourcesService } from '../../services/resourcesService';
 import { SkillsService } from '../../services/skillsService';
 import { AdminService } from '../../services/adminService';
 import { CloudflareR2Service } from '../../services/cloudflareR2Service';
+import { extractPendingR2Parts } from '../../utils/coverImageValidation';
 import {
   listAdminContentSubmissions,
   updateAdminContentSubmission,
@@ -1360,28 +1361,42 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
               ) : null}
 
               {/* Private Pending R2 Image Notice (never exposes a public URL to PENDING_MEDIA) */}
-              {selectedItem.pendingImageKey && (
-                <div className="flex items-start gap-2.5 p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-xs text-amber-900">
-                  <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="font-bold">Private Pending Image Attached</p>
-                    <p className="text-[11px] text-amber-800 leading-relaxed">
-                      This submission includes an image held privately in Cloudflare R2 (pending bucket). It will remain private until approved, at which point it is promoted to public storage automatically.
-                    </p>
-                    {(selectedItem.imageFileName || selectedItem.imageUploadedAt) && (
-                      <p className="text-[11px] text-amber-900/80 pt-1">
-                        {selectedItem.imageFileName ? (
-                          <>File: <strong>{selectedItem.imageFileName}</strong></>
-                        ) : null}
-                        {selectedItem.imageFileName && selectedItem.imageUploadedAt ? ' • ' : ''}
-                        {selectedItem.imageUploadedAt
-                          ? `Uploaded: ${new Date(selectedItem.imageUploadedAt).toLocaleString('en-GB')}`
-                          : ''}
+              {selectedItem.pendingImageKey && (() => {
+                const pendingParts = extractPendingR2Parts(selectedItem.pendingImageKey);
+                const isIdMismatch = Boolean(pendingParts && pendingParts.submissionId !== selectedItem.id);
+                return (
+                  <div
+                    className={`flex items-start gap-2.5 p-3.5 border rounded-2xl text-xs ${
+                      isIdMismatch
+                        ? 'bg-rose-50/90 border-rose-200 text-rose-900'
+                        : 'bg-amber-50/80 border-amber-200 text-amber-900'
+                    }`}
+                  >
+                    <Lock className={`w-4 h-4 shrink-0 mt-0.5 ${isIdMismatch ? 'text-rose-700' : 'text-amber-700'}`} />
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-bold">
+                        {isIdMismatch ? 'Pending Image ID Mismatch (Pre-Fix Upload)' : 'Private Pending Image Attached'}
                       </p>
-                    )}
+                      <p className={`text-[11px] leading-relaxed ${isIdMismatch ? 'text-rose-800' : 'text-amber-800'}`}>
+                        {isIdMismatch
+                          ? `This submission's pending image was uploaded under a different ID (${pendingParts!.submissionId}) than this submission (${selectedItem.id}). Approval is blocked to enforce ownership. Ask the contributor to replace/re-upload the image via Request Corrections.`
+                          : 'This submission includes an image held privately in Cloudflare R2 (pending bucket). It will remain private until approved, at which point it is promoted to public storage automatically.'}
+                      </p>
+                      {(selectedItem.imageFileName || selectedItem.imageUploadedAt) && (
+                        <p className={`text-[11px] pt-1 ${isIdMismatch ? 'text-rose-900/80' : 'text-amber-900/80'}`}>
+                          {selectedItem.imageFileName ? (
+                            <>File: <strong>{selectedItem.imageFileName}</strong></>
+                          ) : null}
+                          {selectedItem.imageFileName && selectedItem.imageUploadedAt ? ' • ' : ''}
+                          {selectedItem.imageUploadedAt
+                            ? `Uploaded: ${new Date(selectedItem.imageUploadedAt).toLocaleString('en-GB')}`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Manual Acknowledgement Badge for Community Submissions */}
               {selectedItem.source === 'community' && selectedItem.manualVersion && (

@@ -371,20 +371,38 @@ export default {
       }
       const body = (await request.json().catch(() => ({}))) as { pendingKey?: string; entityType?: string };
       const pendingKey = String(body.pendingKey || '').trim();
-      const entityType =
-        body.entityType === 'resources'
-          ? 'resources'
-          : body.entityType === 'skills'
-          ? 'skills'
-          : 'opportunities';
+      const rawEntityType = String(body.entityType || '').trim();
+      if (rawEntityType !== 'opportunities' && rawEntityType !== 'resources' && rawEntityType !== 'skills') {
+        return jsonResponse(
+          { success: false, error: 'Invalid entityType. Expected opportunities, resources, or skills.' },
+          400,
+          cors
+        );
+      }
+      const entityType = rawEntityType;
 
       if (!isSafeKey(pendingKey) || !pendingKey.startsWith('pending/')) {
         return jsonResponse({ success: false, error: 'Invalid pending storage key.' }, 400, cors);
       }
 
+      const keyParts = pendingKey.split('/');
+      if (keyParts.length !== 4 || keyParts[0] !== 'pending' || !keyParts[1] || keyParts[2] !== id) {
+        return jsonResponse({ success: false, error: 'Pending image does not belong to this submission.' }, 403, cors);
+      }
+      const keyUid = keyParts[1];
+
       const pendingObj = await env.PENDING_MEDIA.get(pendingKey);
       if (!pendingObj) {
         return jsonResponse({ success: false, error: 'Pending image not found.' }, 404, cors);
+      }
+
+      const meta = pendingObj.customMetadata || {};
+      if (
+        meta.uid !== keyUid ||
+        meta.submissionId !== id ||
+        meta.status !== 'pending'
+      ) {
+        return jsonResponse({ success: false, error: 'Pending image does not belong to this submission.' }, 403, cors);
       }
 
       const bytes = new Uint8Array(await pendingObj.arrayBuffer());
@@ -401,6 +419,9 @@ export default {
           cacheControl: 'public, max-age=31536000, immutable'
         },
         customMetadata: {
+          ownerUid: meta.uid,
+          submissionId: id,
+          entityType,
           approvedBy: user.uid,
           sourcePendingKey: pendingKey,
           approvedAt

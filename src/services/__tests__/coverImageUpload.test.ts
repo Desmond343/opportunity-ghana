@@ -8,6 +8,7 @@ import {
   isOwnedContentCoverPath,
   isPendingR2Path,
   isOwnedPendingR2Path,
+  extractPendingR2Parts,
   isSafeCoverImageUrl,
   sanitizeImageFileName,
   validateCoverImageFile
@@ -92,19 +93,38 @@ async function run() {
   assert.equal(isOwnedContentCoverPath(`content-covers/opportunities/${uid}/script.svg`, 'opportunity', uid), false);
   assert.equal(isOwnedContentCoverPath('other-folder/file.jpg', 'opportunity', uid), false);
 
-  // 5b. Private Cloudflare R2 pending upload key validation
-  const validPendingOpp = `pending/${uid}/draft_opp_12345/1735200000_abcd.webp`;
-  const validPendingRes = `pending/${uid}/sub_res_98765/1735200000_efgh.png`;
-  const validPendingSkl = `pending/${uid}/sub_skl_55555/1735200000_ijkl.jpg`;
+  // 5b. Private Cloudflare R2 pending upload key & exact submissionId validation
+  const oppSubId = 'sub_opp_1766778800_a1b2c3d4';
+  const resSubId = 'sub_res_1766778800_b2c3d4e5';
+  const sklSubId = 'sub_skl_1766778800_c3d4e5f6';
+  const validPendingOpp = `pending/${uid}/${oppSubId}/1735200000_abcd.webp`;
+  const validPendingRes = `pending/${uid}/${resSubId}/1735200000_efgh.png`;
+  const validPendingSkl = `pending/${uid}/${sklSubId}/1735200000_ijkl.jpg`;
+  const legacyDraftPending = `pending/${uid}/draft_opp_1766778800_ab12cd/1735200000_abcd.webp`;
+
   assert.equal(isPendingR2Path(validPendingOpp), true);
-  assert.equal(isOwnedPendingR2Path(validPendingOpp, uid), true);
-  assert.equal(isOwnedPendingR2Path(validPendingRes, uid), true);
-  assert.equal(isOwnedPendingR2Path(validPendingSkl, uid), true);
-  assert.equal(isOwnedPendingR2Path(validPendingOpp, 'other_user'), false);
-  assert.equal(isOwnedPendingR2Path(`pending/${uid}/../other/file.webp`, uid), false);
-  assert.equal(isOwnedPendingR2Path(`pending/${uid}//draft/file.webp`, uid), false);
-  assert.equal(isOwnedPendingR2Path(`pending/${uid}/draft/script.svg`, uid), false);
-  assert.equal(isOwnedPendingR2Path(`opportunities/${uid}/draft/file.webp`, uid), false);
+  assert.equal(isOwnedPendingR2Path(validPendingOpp, uid, oppSubId), true);
+  assert.equal(isOwnedPendingR2Path(validPendingRes, uid, resSubId), true);
+  assert.equal(isOwnedPendingR2Path(validPendingSkl, uid, sklSubId), true);
+
+  // Reject cross-submission and legacy draft_ ID mismatches
+  assert.equal(isOwnedPendingR2Path(validPendingOpp, uid, resSubId), false);
+  assert.equal(isOwnedPendingR2Path(validPendingOpp, uid, sklSubId), false);
+  assert.equal(isOwnedPendingR2Path(validPendingSkl, uid, oppSubId), false);
+  assert.equal(isOwnedPendingR2Path(legacyDraftPending, uid, oppSubId), false);
+
+  // Verify parser accurately identifies mismatched submissionId
+  const parsedLegacy = extractPendingR2Parts(legacyDraftPending);
+  assert.ok(parsedLegacy);
+  assert.equal(parsedLegacy.uid, uid);
+  assert.equal(parsedLegacy.submissionId, 'draft_opp_1766778800_ab12cd');
+  assert.notEqual(parsedLegacy.submissionId, oppSubId);
+
+  assert.equal(isOwnedPendingR2Path(validPendingOpp, 'other_user', oppSubId), false);
+  assert.equal(isOwnedPendingR2Path(`pending/${uid}/../other/file.webp`, uid, oppSubId), false);
+  assert.equal(isOwnedPendingR2Path(`pending/${uid}//draft/file.webp`, uid, oppSubId), false);
+  assert.equal(isOwnedPendingR2Path(`pending/${uid}/${oppSubId}/script.svg`, uid, oppSubId), false);
+  assert.equal(isOwnedPendingR2Path(`opportunities/${uid}/${oppSubId}/file.webp`, uid, oppSubId), false);
 
   // 6. Filename sanitization
   assert.equal(sanitizeImageFileName('../../evil/photo\u0000name.png'), '.._.._evil_photoname.png');

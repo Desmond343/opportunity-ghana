@@ -260,13 +260,14 @@ service cloud.firestore {
         ));
     }
 
-    function isValidOwnedPendingR2Key(key, uid) {
+    function isValidOwnedPendingR2Key(key, uid, submissionId) {
       return key is string &&
         (key == '' || (
           key.size() <= 500 &&
           key.split('/').size() == 4 &&
           key.split('/')[0] == 'pending' &&
           key.split('/')[1] == uid &&
+          key.split('/')[2] == submissionId &&
           key.matches('^pending/[^/]+/[a-zA-Z0-9_-]{1,120}/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$')
         ));
     }
@@ -371,7 +372,7 @@ service cloud.firestore {
         (
           !next.diff(existing).affectedKeys().hasAny(['pendingImageKey']) ||
           !('pendingImageKey' in next) ||
-          isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid)
+          isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid, existing.id)
         ) &&
         (!('originalData' in existing) || next.originalData == existing.originalData) &&
         (
@@ -412,7 +413,7 @@ service cloud.firestore {
         (!('imageStorageKey' in request.resource.data) ||
           isValidOwnedCoverStorageKey(request.resource.data.imageStorageKey, request.auth.uid)) &&
         (!('pendingImageKey' in request.resource.data) ||
-          isValidOwnedPendingR2Key(request.resource.data.pendingImageKey, request.auth.uid));
+          isValidOwnedPendingR2Key(request.resource.data.pendingImageKey, request.auth.uid, submissionId));
       allow read: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
       allow update: if isValidContentSubmissionPayload(request.resource.data) && (
         isAdminOrEditor() ||
