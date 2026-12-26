@@ -61,24 +61,29 @@ service cloud.firestore {
     }
 
     // 3. Opportunities collection:
-    // Public read for published listings.
+    // Public read ONLY for published or closed listings; unpublished/pending/draft/rejected remain admin-only.
     // Strictly Administrator and Editor write access ONLY. Public submissions are disabled.
     match /opportunities/{opportunityId} {
-      allow read: if true;
+      allow read: if resource.data.status == 'published' ||
+                     resource.data.status == 'closed' ||
+                     isAdminOrEditor();
       allow write: if isAdminOrEditor();
     }
 
     // 4. Resources collection:
-    // Public can read verified resources and courses.
+    // Public read ONLY for published/approved resources and courses; pending/draft/rejected remain admin-only.
     // Strictly Administrator and Editor write access ONLY. Public submissions are disabled.
     match /resources/{resourceId} {
-      allow read: if true;
+      allow read: if resource.data.status == 'published' ||
+                     resource.data.status == 'approved' ||
+                     isAdminOrEditor();
       allow write: if isAdminOrEditor();
     }
 
-    // 5. Skills collection
+    // 5. Skills collection:
+    // Public read ONLY for published skills; pending/review/rejected/archived remain admin-only.
     match /skills/{skillId} {
-      allow read: if true;
+      allow read: if resource.data.status == 'published' || isAdminOrEditor();
       allow write: if isAdminOrEditor();
     }
 

@@ -71,7 +71,7 @@ export const AdminService = {
   },
 
   saveSkill(skill: Skill) {
-    SkillsService.saveSkill(skill);
+    return SkillsService.saveSkill(skill);
   },
 
   getSubmissions(filters?: {

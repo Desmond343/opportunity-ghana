@@ -155,16 +155,21 @@ export const ResourcesService = {
   async getAll(filters?: ResourceFilters): Promise<Resource[]> {
     let items = getStoredResources();
 
+    let fetchedFromRemote = false;
     if (isFirebaseConfigured && db) {
       try {
         const resRef = collection(db, 'resources');
+        const q = filters?.includeUnpublished
+          ? query(resRef)
+          : query(resRef, where('status', 'in', ['published', 'approved']));
         const timeout = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('timeout')), 3000)
+          setTimeout(() => reject(new Error('timeout')), 4000)
         );
-        const snapshot: any = await Promise.race([getDocs(resRef), timeout]);
+        const snapshot: any = await Promise.race([getDocs(q), timeout]);
         const results = snapshot.docs
           .map((d: any) => ({ id: d.id, ...d.data() } as Resource))
           .filter((r: Resource) => !r.id.startsWith('res-demo-') && !r.title?.includes('[DEMO RECORD]'));
+        fetchedFromRemote = true;
         if (results.length > 0) {
           const mappedResults = results.map((r: Resource) => {
             const canonicalId = LEGACY_RESOURCE_ID_MAP[r.id];
@@ -181,13 +186,35 @@ export const ResourcesService = {
             }
           }
           items = deduplicateResources(merged);
-          saveStoredResources(items);
+          if (!filters?.includeUnpublished) {
+            saveStoredResources(items);
+          }
         }
       } catch (e: any) {
         if (e?.code !== 'unavailable' && e?.message !== 'timeout') {
           console.warn('Firestore resources read error:', e?.message || e);
         }
       }
+    }
+
+    if (!fetchedFromRemote && !filters?.includeUnpublished && typeof fetch !== 'undefined') {
+      try {
+        const resp = await fetch('/api/resources', { cache: 'no-store' });
+        if (resp.ok) {
+          const apiData = await resp.json();
+          if (Array.isArray(apiData) && apiData.length > 0) {
+            items = deduplicateResources(
+              apiData
+                .map((r: any) => {
+                  const canonicalId = LEGACY_RESOURCE_ID_MAP[r.id];
+                  return (canonicalId ? { ...r, id: canonicalId } : r) as Resource;
+                })
+                .filter((r: Resource) => !r.id.startsWith('res-demo-') && !r.title?.includes('[DEMO RECORD]'))
+            );
+            saveStoredResources(items);
+          }
+        }
+      } catch {}
     }
 
     // Default to published or approved only for public views
@@ -247,7 +274,7 @@ export const ResourcesService = {
     return items.find(r => r.id === canonicalId || r.id === id) || null;
   },
 
-  async getBySlug(slug: string): Promise<Resource | null> {
+  async getBySlug(slug: string, includeUnpublished = false): Promise<Resource | null> {
     if (!slug) return null;
     const clean = decodeURIComponent(slug).trim().toLowerCase().replace(/\/$/, '');
 
@@ -271,26 +298,28 @@ export const ResourcesService = {
     };
 
     const targetSlug = legacyAliases[clean] || clean;
+    const isVisible = (r: Resource) =>
+      includeUnpublished || r.status === 'published' || (r.status as string) === 'approved';
 
-    const items = await this.getAll({ includeUnpublished: true });
+    const items = await this.getAll({ includeUnpublished });
 
     // 1. Direct slug match
     let found = items.find(r => r.slug && r.slug.toLowerCase() === targetSlug);
-    if (found) return found;
+    if (found && isVisible(found)) return found;
 
     // 2. Direct ID match
     found = items.find(r => r.id && r.id.toLowerCase() === clean);
-    if (found) return found;
+    if (found && isVisible(found)) return found;
 
     // 3. Fallback check for raw clean slug
     found = items.find(r => r.slug && r.slug.toLowerCase() === clean);
-    if (found) return found;
+    if (found && isVisible(found)) return found;
 
     // 4. Try Firestore directly if available
     if (isFirebaseConfigured && db) {
       try {
         const snap = await this.getById(clean);
-        if (snap) return snap;
+        if (snap && isVisible(snap)) return snap;
       } catch (e) {
         // ignore
       }

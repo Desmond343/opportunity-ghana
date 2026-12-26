@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Skill, SkillStatus, SkillLevel, SkillDemandLevel } from '../../types/database';
 import { SkillsService } from '../../services/skillsService';
 import { Badge } from '../../components/common/Badge';
@@ -20,11 +20,17 @@ import {
   ExternalLink,
   ShieldCheck,
   Check,
-  Ban
+  Ban,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 
 export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
-  const [skills, setSkills] = useState<Skill[]>(() => SkillsService.getAll({ status: 'all' }));
+  const [skills, setSkills] = useState<Skill[]>(() => SkillsService.getAll({ status: 'published' }));
+  const [loading, setLoading] = useState<boolean>(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [selectedStatusTab, setSelectedStatusTab] = useState<'all' | SkillStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -52,10 +58,32 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
   const [formSourceUrl, setFormSourceUrl] = useState('');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formStatus, setFormStatus] = useState<SkillStatus>('published');
+  const [saving, setSaving] = useState<boolean>(false);
 
-  const refreshSkills = () => {
-    setSkills(SkillsService.getAll({ status: 'all' }));
-  };
+  const showNotice = useCallback((type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+    if (type === 'success') {
+      setTimeout(() => {
+        setFeedback((prev) => (prev?.message === message ? null : prev));
+      }, 5000);
+    }
+  }, []);
+
+  const refreshSkills = useCallback(async () => {
+    setLoading(true);
+    try {
+      const live = await SkillsService.fetchAllAdmin({ status: 'all' });
+      setSkills(live);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Could not load skills from Firestore.');
+    } finally {
+      setLoading(false);
+    }
+  }, [showNotice]);
+
+  useEffect(() => {
+    refreshSkills();
+  }, [refreshSkills]);
 
   const openAddModal = () => {
     setEditingSkill(null);
@@ -101,9 +129,9 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     setShowFormModal(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim()) return;
+    if (!formName.trim() || saving) return;
 
     const parseList = (val: string, sep = ',') =>
       val
@@ -117,13 +145,16 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
         .map((s) => s.trim())
         .filter(Boolean);
 
+    const generatedSlug = formName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+
     const skillPayload: Skill = {
+      ...(editingSkill || {}),
       id: editingSkill ? editingSkill.id : `skill-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       name: formName.trim(),
-      slug: formName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, ''),
+      slug: editingSkill?.slug || generatedSlug,
       category: formCategory,
       level: formLevel,
       demandLevel: formDemand,
@@ -144,21 +175,57 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       updatedAt: new Date().toISOString()
     };
 
-    SkillsService.saveSkill(skillPayload);
-    refreshSkills();
-    setShowFormModal(false);
-    setEditingSkill(null);
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await SkillsService.saveSkill(skillPayload);
+      await refreshSkills();
+      setShowFormModal(false);
+      setEditingSkill(null);
+      showNotice(
+        'success',
+        skillPayload.status === 'published'
+          ? `"${skillPayload.name}" saved and published live to Opportunity Ghana.`
+          : `"${skillPayload.name}" saved with status "${skillPayload.status}".`
+      );
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Failed to save skill to Firestore.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleUpdateStatus = (skillId: string, newStatus: SkillStatus) => {
-    SkillsService.updateSkillStatus(skillId, newStatus);
-    refreshSkills();
+  const handleUpdateStatus = async (skill: Skill, newStatus: SkillStatus) => {
+    setBusyId(skill.id);
+    setFeedback(null);
+    try {
+      await SkillsService.updateSkillStatus(skill.id, newStatus, skill);
+      await refreshSkills();
+      showNotice(
+        'success',
+        newStatus === 'published'
+          ? `"${skill.name}" is now published and visible on the public Skills page.`
+          : `"${skill.name}" moved to "${newStatus}" and removed from the public Skills page.`
+      );
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Could not update skill status in Firestore.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDelete = (skillId: string, name: string) => {
-    if (window.confirm(`Are you sure you want to permanently delete "${name}"?`)) {
-      SkillsService.deleteSkill(skillId);
-      refreshSkills();
+  const handleDelete = async (skillId: string, name: string) => {
+    setBusyId(skillId);
+    setFeedback(null);
+    try {
+      await SkillsService.deleteSkill(skillId);
+      setConfirmDeleteId(null);
+      await refreshSkills();
+      showNotice('success', `"${name}" was permanently deleted.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Could not delete skill from Firestore.');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -167,7 +234,9 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     return skills.filter((s) => {
       // Tab filter
       const currentStatus = s.status || 'published';
-      if (selectedStatusTab !== 'all' && currentStatus !== selectedStatusTab) {
+      if (selectedStatusTab === 'review') {
+        if (currentStatus !== 'review' && currentStatus !== 'pending') return false;
+      } else if (selectedStatusTab !== 'all' && currentStatus !== selectedStatusTab) {
         return false;
       }
 
@@ -216,6 +285,14 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
         </div>
         <div className="flex items-center gap-2">
           <button
+            onClick={() => refreshSkills()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
             onClick={() => onNavigate('/skills')}
             className="px-3.5 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
           >
@@ -230,6 +307,31 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           </button>
         </div>
       </div>
+
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center gap-2 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span className="flex-1">{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Status Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
@@ -381,37 +483,59 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    onClick={() => handleDelete(skill.id, skill.name)}
-                    title="Delete skill"
-                    className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteId === skill.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => handleDelete(skill.id, skill.name)}
+                        disabled={busyId === skill.id}
+                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded-lg border border-slate-200 text-slate-600 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmDeleteId(skill.id)}
+                      disabled={busyId === skill.id}
+                      title="Delete skill"
+                      className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Quick Status Toggles */}
                 <div className="flex items-center gap-1">
                   {status !== 'published' && (
                     <button
-                      onClick={() => handleUpdateStatus(skill.id, 'published')}
-                      className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded text-[11px] font-bold cursor-pointer"
+                      onClick={() => handleUpdateStatus(skill, 'published')}
+                      disabled={busyId === skill.id}
+                      className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded text-[11px] font-bold cursor-pointer disabled:opacity-50"
                     >
-                      Publish
+                      {busyId === skill.id ? 'Saving...' : 'Publish'}
                     </button>
                   )}
                   {status === 'published' && (
                     <button
-                      onClick={() => handleUpdateStatus(skill.id, 'review')}
-                      className="px-2 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded text-[11px] font-semibold cursor-pointer"
+                      onClick={() => handleUpdateStatus(skill, 'review')}
+                      disabled={busyId === skill.id}
+                      className="px-2 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Review
                     </button>
                   )}
                   {status !== 'archived' && (
                     <button
-                      onClick={() => handleUpdateStatus(skill.id, 'archived')}
-                      className="px-2 py-1 bg-slate-50 text-slate-600 hover:bg-slate-100 rounded text-[11px] font-medium cursor-pointer"
+                      onClick={() => handleUpdateStatus(skill, 'archived')}
+                      disabled={busyId === skill.id}
+                      className="px-2 py-1 bg-slate-50 text-slate-600 hover:bg-slate-100 rounded text-[11px] font-medium cursor-pointer disabled:opacity-50"
                     >
                       Archive
                     </button>
@@ -753,9 +877,10 @@ export const AdminSkills: React.FC<{ onNavigate: (path: string) => void }> = ({ 
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 cursor-pointer shadow-xs"
+                disabled={saving}
+                className="px-5 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 cursor-pointer shadow-xs disabled:opacity-60"
               >
-                Save Skill Record
+                {saving ? 'Saving to Firestore...' : 'Save Skill Record'}
               </button>
             </div>
           </form>

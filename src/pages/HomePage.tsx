@@ -68,19 +68,20 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     async function loadData() {
       try {
         setLoading(true);
-        const [featured, closing, recent, courses, count, stories] = await Promise.all([
+        const [featured, closing, recent, courses, count, stories, liveSkills] = await Promise.all([
           OpportunitiesService.getFeatured(6),
           OpportunitiesService.getClosingSoon(4),
           OpportunitiesService.getNewlyAdded(6),
           ResourcesService.getFreeCourses(3),
           OpportunitiesService.getPublishedOpportunityCount(),
-          SuccessStoriesService.getPublishedStories(3)
+          SuccessStoriesService.getPublishedStories(3),
+          SkillsService.fetchSkills({ status: 'published' }).catch(() => SkillsService.getAll({ status: 'published' }))
         ]);
         setFeaturedOpps(featured);
         setClosingSoon(closing);
         setNewlyAdded(recent);
         setFreeCourses(courses);
-        setFeaturedSkills(SkillsService.getAll({ demandLevel: 'Very High' }).slice(0, 3));
+        setFeaturedSkills(liveSkills.filter(s => s.demandLevel === 'Very High').slice(0, 3));
         setTotalCount(count);
         setPublishedStories(stories);
       } catch (err) {
@@ -102,9 +103,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     };
 
     window.addEventListener('opportunities-changed', handleUpdate);
+    window.addEventListener('skills-changed', handleUpdate);
     window.addEventListener('success-stories-changed', handleStoriesUpdate);
     return () => {
       window.removeEventListener('opportunities-changed', handleUpdate);
+      window.removeEventListener('skills-changed', handleUpdate);
       window.removeEventListener('success-stories-changed', handleStoriesUpdate);
     };
   }, []);
@@ -690,7 +693,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               onClick={() => onNavigate('/skills')}
               className="text-xs sm:text-sm font-bold text-[#006B3F] dark:text-emerald-400 hover:underline flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
             >
-              <span>Explore all {SkillsService.getAll().length} skills</span>
+              <span>Explore all {SkillsService.getAll({ status: 'published' }).length} skills</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

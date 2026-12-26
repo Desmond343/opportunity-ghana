@@ -50,14 +50,18 @@ export const AdminDashboard: React.FC<{ onNavigate: (path: string) => void }> = 
   useEffect(() => {
     async function loadMetricsAndQueue() {
       try {
-        const [data, opps, resList, partners, subRes] = await Promise.all([
+        const [data, opps, resList, partners, subRes, liveSkills] = await Promise.all([
           AdminService.getPipelineMetrics(),
           OpportunitiesService.getPendingSubmissions(),
           ResourcesService.getPendingSubmissions(),
           AdminService.loadSubmissionsFromFirestore(),
-          AlertSubscriptionsService.getAdminSubscribers({ limit: 1 }).catch(() => null)
+          AlertSubscriptionsService.getAdminSubscribers({ limit: 1 }).catch(() => null),
+          SkillsService.fetchAllAdmin().catch(() => null)
         ]);
         setMetrics(data);
+        if (liveSkills) {
+          setSkillsCount(liveSkills.length);
+        }
         if (subRes && subRes.metrics) {
           setSubscriberMetrics(subRes.metrics);
         }

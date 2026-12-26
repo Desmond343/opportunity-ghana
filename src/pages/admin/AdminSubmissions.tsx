@@ -575,10 +575,10 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
 
         const pubRes = await publishAdminContentSubmission(token, selectedItem.id);
 
-        // Keep local SkillsService cache in sync when a skill submission is published
+        // Keep local public SkillsService cache in sync without double-writing to Firestore
         if (pubRes.collection === 'skills' && pubRes.publishedEntity) {
           try {
-            SkillsService.saveSkill(pubRes.publishedEntity as Skill);
+            SkillsService.cachePublishedSkill(pubRes.publishedEntity as Skill);
           } catch {}
         }
 

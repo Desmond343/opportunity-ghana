@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 
 export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
-  const [skills, setSkills] = useState<Skill[]>(() => SkillsService.getAll());
+  const [skills, setSkills] = useState<Skill[]>(() => SkillsService.getAll({ status: 'published' }));
+  const [loadingRemote, setLoadingRemote] = useState<boolean>(true);
   const [selectedCategory, setSelectedCategory] = useState<string>('All Categories');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedLevel, setSelectedLevel] = useState<string>('All');
   const [selectedDemand, setSelectedDemand] = useState<string>('All');
+  const [refreshTick, setRefreshTick] = useState<number>(0);
 
   // Read initial query params from URL
   useEffect(() => {
@@ -32,17 +34,48 @@ export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     }
   }, []);
 
+  // Listen for live updates when an admin publishes/updates/unpublishes a skill
   useEffect(() => {
-    setSkills(
-      SkillsService.getAll({
-        category: selectedCategory,
-        search: searchQuery,
-        level: selectedLevel,
-        demandLevel: selectedDemand,
-        status: 'published'
+    const handleSkillsChanged = () => setRefreshTick((n) => n + 1);
+    const handleFocus = () => setRefreshTick((n) => n + 1);
+    window.addEventListener('skills-changed', handleSkillsChanged);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('skills-changed', handleSkillsChanged);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const filters = {
+      category: selectedCategory,
+      search: searchQuery,
+      level: selectedLevel,
+      demandLevel: selectedDemand,
+      status: 'published'
+    };
+
+    // Fast cached update for responsive filtering
+    setSkills(SkillsService.getAll(filters));
+
+    // Authoritative async refresh from Firestore / public /api/skills endpoint
+    setLoadingRemote(true);
+    SkillsService.fetchSkills(filters)
+      .then((liveSkills) => {
+        if (active) setSkills(liveSkills);
       })
-    );
-  }, [selectedCategory, searchQuery, selectedLevel, selectedDemand]);
+      .catch((err) => {
+        console.warn('[CareersPage] Failed to refresh live skills:', err);
+      })
+      .finally(() => {
+        if (active) setLoadingRemote(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedCategory, searchQuery, selectedLevel, selectedDemand, refreshTick]);
 
   const clearAllFilters = () => {
     setSelectedCategory('All Categories');
@@ -150,6 +183,7 @@ export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>
           Showing <strong>{skills.length}</strong> verified skills &amp; career competencies
+          {loadingRemote && skills.length === 0 && ' — refreshing...'}
         </span>
         {hasActiveFilters && (
           <button
@@ -168,6 +202,11 @@ export const CareersPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           {skills.map((skill) => (
             <SkillCard key={skill.id} skill={skill} onNavigate={onNavigate} />
           ))}
+        </div>
+      ) : loadingRemote ? (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="w-7 h-7 border-3 border-[#006B3F] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">Loading published skills...</p>
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-4">

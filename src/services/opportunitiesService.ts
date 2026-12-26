@@ -395,13 +395,16 @@ export const OpportunitiesService = {
   async getAll(filters?: OpportunityFilters): Promise<Opportunity[]> {
     let items = getStoredOpportunities();
 
-    // Query Firestore if configured
+    // Query Firestore if configured (public queries strictly filter by published/closed to match hardened firestore.rules)
+    let fetchedFromRemote = false;
     if (isFirebaseConfigured && db) {
       try {
         const oppsRef = collection(db, 'opportunities');
-        const q = query(oppsRef);
+        const q = filters?.includeUnpublished
+          ? query(oppsRef)
+          : query(oppsRef, where('status', 'in', ['published', 'closed']));
         const timeout = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('timeout')), 3000)
+          setTimeout(() => reject(new Error('timeout')), 4000)
         );
         const snapshot: any = await Promise.race([getDocs(q), timeout]);
         const results = snapshot.docs
@@ -411,21 +414,21 @@ export const OpportunitiesService = {
             )
           )
           .filter((o: Opportunity) => !o.id.startsWith('opp-demo-') && !o.title?.includes('[DEMO RECORD]'));
-        
+        fetchedFromRemote = true;
+
         if (results.length > 0) {
           // Merge in any missing verified opportunities (scholarships, jobs, internships, competitions, expanded)
           for (const verified of ALL_VERIFIED_INITIAL_OPPORTUNITIES) {
             if (!results.some((r: Opportunity) => r.id === verified.id || r.slug === verified.slug)) {
               results.push(attachDetailedOverview(syncWithDeadlineAutomation(verified)));
-              setDoc(doc(db, 'opportunities', verified.id), verified, { merge: true }).catch(() => {});
+              if (filters?.includeUnpublished) {
+                setDoc(doc(db, 'opportunities', verified.id), verified, { merge: true }).catch(() => {});
+              }
             }
           }
           items = results;
-          saveStoredOpportunities(items);
-        } else {
-          // Seed Firestore with verified items
-          for (const opp of items) {
-            setDoc(doc(db, 'opportunities', opp.id), opp, { merge: true }).catch(() => {});
+          if (!filters?.includeUnpublished) {
+            saveStoredOpportunities(items);
           }
         }
       } catch (err: any) {
@@ -433,6 +436,22 @@ export const OpportunitiesService = {
           console.warn('Firestore opportunities read error:', err?.message || err);
         }
       }
+    }
+
+    // Fallback to public server API if direct Firestore read failed for public view
+    if (!fetchedFromRemote && !filters?.includeUnpublished && typeof fetch !== 'undefined') {
+      try {
+        const resp = await fetch('/api/opportunities', { cache: 'no-store' });
+        if (resp.ok) {
+          const apiData = await resp.json();
+          if (Array.isArray(apiData) && apiData.length > 0) {
+            items = apiData
+              .map((o: any) => syncWithDeadlineAutomation(overlayVerifiedLifecycle(o as Opportunity)))
+              .filter((o: Opportunity) => !o.id.startsWith('opp-demo-') && !o.title?.includes('[DEMO RECORD]'));
+            saveStoredOpportunities(items);
+          }
+        }
+      } catch {}
     }
 
     // Merge verified tertiary institutions into the platform directory
@@ -622,17 +641,29 @@ export const OpportunitiesService = {
     return null;
   },
 
-  async getBySlug(slug: string): Promise<Opportunity | null> {
+  async getBySlug(slug: string, includeUnpublished = false): Promise<Opportunity | null> {
+    const isPubliclyVisible = (item: Opportunity) =>
+      includeUnpublished ||
+      ((item.status === 'published' || item.status === 'closed') &&
+        item.submissionStatus !== 'pending' &&
+        item.submissionStatus !== 'rejected');
+
     if (isFirebaseConfigured && db) {
       try {
-        const q = query(collection(db, 'opportunities'), where('slug', '==', slug));
+        const q = includeUnpublished
+          ? query(collection(db, 'opportunities'), where('slug', '==', slug))
+          : query(
+              collection(db, 'opportunities'),
+              where('slug', '==', slug),
+              where('status', 'in', ['published', 'closed'])
+            );
         const snap = await getDocs(q);
         if (!snap.empty) {
           const doc = snap.docs[0];
           const item = syncWithDeadlineAutomation(
             overlayVerifiedLifecycle({ id: doc.id, ...doc.data() } as Opportunity)
           );
-          if (!item.id.startsWith('opp-demo-') && !item.title.includes('[DEMO RECORD]')) {
+          if (!item.id.startsWith('opp-demo-') && !item.title.includes('[DEMO RECORD]') && isPubliclyVisible(item)) {
             return item;
           }
         }
@@ -642,7 +673,7 @@ export const OpportunitiesService = {
     }
     const items = getStoredOpportunities();
     const found = items.find(o => o.slug === slug || o.id === slug);
-    if (found) return found;
+    if (found && isPubliclyVisible(found)) return found;
 
     const inst = InstitutionsService.getBySlug(slug);
     if (inst) {

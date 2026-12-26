@@ -397,6 +397,9 @@ export interface Skill {
   views?: number;
   saves?: number;
   isCustom?: boolean;
+  isUserSubmitted?: boolean;
+  submissionId?: string;
+  publishedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

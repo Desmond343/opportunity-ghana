@@ -34,8 +34,11 @@ interface SkillDetailPageProps {
 }
 
 export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNavigate }) => {
-  const { currentUser, getIdToken } = useAuth();
-  const [skill, setSkill] = useState<Skill | null>(() => SkillsService.getBySlug(slug));
+  const { currentUser, isEditorOrAdmin, getIdToken } = useAuth();
+  const [skill, setSkill] = useState<Skill | null>(() =>
+    SkillsService.getBySlug(slug, { includeUnpublished: false })
+  );
+  const [loading, setLoading] = useState<boolean>(true);
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -43,21 +46,45 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
   const [relatedCourses, setRelatedCourses] = useState<Resource[]>([]);
 
   useEffect(() => {
-    const loaded = SkillsService.getBySlug(slug);
-    setSkill(loaded);
-    if (loaded) {
-      setIsSaved(SavedService.isSaved(loaded.id));
-      Promise.all([
-        SkillsService.getRelatedOpportunities(loaded, 4),
-        SkillsService.getRelatedCourses(loaded, 4)
-      ]).then(([opps, courses]) => {
-        setRelatedOpportunities(opps);
-        setRelatedCourses(courses);
-      }).catch(err => {
-        console.warn('Error loading related items for skill:', err);
+    let active = true;
+    const cached = SkillsService.getBySlug(slug, { includeUnpublished: false });
+    setSkill(cached);
+    setLoading(true);
+
+    SkillsService.fetchBySlug(slug, { includeUnpublished: isEditorOrAdmin })
+      .then((loaded) => {
+        if (!active) return;
+        setSkill(loaded);
+        if (loaded) {
+          setIsSaved(SavedService.isSaved(loaded.id));
+          Promise.all([
+            SkillsService.getRelatedOpportunities(loaded, 4),
+            SkillsService.getRelatedCourses(loaded, 4)
+          ])
+            .then(([opps, courses]) => {
+              if (!active) return;
+              setRelatedOpportunities(opps);
+              setRelatedCourses(courses);
+            })
+            .catch((err) => {
+              console.warn('Error loading related items for skill:', err);
+            });
+        } else {
+          setRelatedOpportunities([]);
+          setRelatedCourses([]);
+        }
+      })
+      .catch((err) => {
+        console.warn('Error fetching skill detail:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    }
-  }, [slug]);
+
+    return () => {
+      active = false;
+    };
+  }, [slug, isEditorOrAdmin]);
 
   useEffect(() => {
     if (!skill) return;
@@ -70,6 +97,15 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
     return () => window.removeEventListener('saved-opportunities-changed', handleUpdate);
   }, [skill]);
 
+  if (!skill && loading) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-20 text-center space-y-3">
+        <div className="w-8 h-8 border-3 border-[#006B3F] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm text-slate-500 dark:text-slate-400">Loading skill pathway...</p>
+      </div>
+    );
+  }
+
   if (!skill) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center space-y-4">
@@ -77,7 +113,7 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           Skill Pathway Not Found
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          We could not find the requested skill or career competency profile.
+          We could not find the requested published skill or career competency profile.
         </p>
         <button
           onClick={() => onNavigate('/skills')}
@@ -145,6 +181,13 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           {skill.name}
         </span>
       </nav>
+
+      {/* Admin Preview Banner for Non-Published Skills */}
+      {skill.status && skill.status !== 'published' && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+          Admin preview: This skill currently has status <strong>{skill.status.toUpperCase()}</strong> and is not visible to public visitors until published.
+        </div>
+      )}
 
       {/* Hero Header Card */}
       <section className="floating-glass-tablet specular-rim-highlight rounded-3xl p-6 sm:p-8 space-y-6">

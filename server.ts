@@ -36,6 +36,13 @@ import { VERIFIED_REAL_COMPETITIONS } from './src/data/verifiedCompetitions.ts';
 import { VERIFIED_EXPANDED_OPPORTUNITIES } from './src/data/verifiedExpandedOpportunities.ts';
 import { GLOBAL_OPPORTUNITIES } from './src/data/globalOpportunities.ts';
 import { ALL_VERIFIED_INITIAL_RESOURCES } from './src/data/verifiedAllResources.ts';
+import { VERIFIED_REAL_SKILLS } from './src/data/verifiedSkills.ts';
+import {
+  readCollectionFromFirestore,
+  writeDocToFirestoreRestOrAdmin,
+  deleteDocFromFirestoreRestOrAdmin,
+  stripPrivateFieldsForPublic
+} from './server/publicFirestoreRest.ts';
 import * as XLSX from 'xlsx';
 
 const ALL_VERIFIED_INITIAL = [
@@ -880,17 +887,29 @@ app.delete('/api/saved/:opportunityId', async (req, res) => {
   return res.json({ success: true, removedId: opportunityId });
 });
 
-async function loadOpportunities(includeUnpublished = false): Promise<any[]> {
+async function getAdminTokenIfAuthorized(req: express.Request): Promise<{ isAdmin: boolean; token?: string }> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+/i.test(authHeader)) return { isAdmin: false };
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { isAdmin: false };
+  const verified = await verifyUserToken(token);
+  if (verified && (verified.role === 'admin' || verified.role === 'editor')) {
+    return { isAdmin: true, token };
+  }
+  return { isAdmin: false };
+}
+
+async function loadOpportunities(includeUnpublished = false, adminToken?: string): Promise<any[]> {
   let firestoreItems: any[] = [];
-  if (adminDb && isInitialized) {
-    try {
-      const snapshot = await adminDb.collection('opportunities').get();
-      if (!snapshot.empty) {
-        firestoreItems = snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-      }
-    } catch (e) {
-      console.warn('Admin Firestore read error:', e);
-    }
+  const fsRes = await readCollectionFromFirestore('opportunities', {
+    publicStatuses: ['published', 'closed'],
+    includeUnpublished,
+    adminToken
+  });
+  if (fsRes.ok) {
+    firestoreItems = fsRes.items;
+  } else if (fsRes.error) {
+    console.warn('[API /api/opportunities] Firestore read note:', fsRes.error);
   }
 
   // Merge in Firestore items, disk-persisted published items, submitted items (if includeUnpublished), and verified initial opportunities
@@ -936,22 +955,33 @@ async function loadOpportunities(includeUnpublished = false): Promise<any[]> {
 
   let results = merged;
   if (!includeUnpublished) {
-    results = merged.filter((o: any) =>
-      (o.status === 'published' || o.status === 'closed') &&
-      o.status !== 'pending' &&
-      o.status !== 'rejected' &&
-      o.submissionStatus !== 'pending' &&
-      o.submissionStatus !== 'rejected'
-    );
+    results = merged
+      .filter((o: any) =>
+        (o.status === 'published' || o.status === 'closed') &&
+        o.status !== 'pending' &&
+        o.status !== 'rejected' &&
+        o.submissionStatus !== 'pending' &&
+        o.submissionStatus !== 'rejected'
+      )
+      .map((o: any) => stripPrivateFieldsForPublic(o));
   }
 
   return results;
 }
 
-// Get opportunities
+// Get opportunities (includeUnpublished strictly requires verified admin/editor token)
 app.get('/api/opportunities', async (req, res) => {
-  const includeUnpublished = req.query.includeUnpublished === 'true';
-  const results = await loadOpportunities(includeUnpublished);
+  const wantsUnpublished = req.query.includeUnpublished === 'true';
+  let includeUnpublished = false;
+  let adminToken: string | undefined;
+  if (wantsUnpublished) {
+    const authCheck = await getAdminTokenIfAuthorized(req);
+    if (authCheck.isAdmin) {
+      includeUnpublished = true;
+      adminToken = authCheck.token;
+    }
+  }
+  const results = await loadOpportunities(includeUnpublished, adminToken);
   res.json(results);
 });
 
@@ -1196,20 +1226,29 @@ app.delete('/api/opportunities/:id', verifyAdminAuth, async (req, res) => {
   res.json({ success: true, id, note: 'deleted_locally' });
 });
 
-// Get resources
+// Get resources (includeUnpublished strictly requires verified admin/editor token)
 app.get('/api/resources', async (req, res) => {
-  const includeUnpublished = req.query.includeUnpublished === 'true';
+  const wantsUnpublished = req.query.includeUnpublished === 'true';
+  let includeUnpublished = false;
+  let adminToken: string | undefined;
+  if (wantsUnpublished) {
+    const authCheck = await getAdminTokenIfAuthorized(req);
+    if (authCheck.isAdmin) {
+      includeUnpublished = true;
+      adminToken = authCheck.token;
+    }
+  }
 
   let firestoreItems: any[] = [];
-  if (adminDb && isInitialized) {
-    try {
-      const snapshot = await adminDb.collection('resources').get();
-      if (!snapshot.empty) {
-        firestoreItems = snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-      }
-    } catch (e) {
-      console.warn('Admin Firestore resources read error:', e);
-    }
+  const fsRes = await readCollectionFromFirestore('resources', {
+    publicStatuses: ['published', 'approved'],
+    includeUnpublished,
+    adminToken
+  });
+  if (fsRes.ok) {
+    firestoreItems = fsRes.items;
+  } else if (fsRes.error) {
+    console.warn('[API /api/resources] Firestore read note:', fsRes.error);
   }
 
   const merged = [...firestoreItems];
@@ -1239,13 +1278,17 @@ app.get('/api/resources', async (req, res) => {
 
   let items = merged;
   if (!includeUnpublished) {
-    items = items.filter((r: any) =>
-      (r.status === 'published' || r.status === 'approved' || r.submissionStatus === 'approved') &&
-      r.status !== 'pending' &&
-      r.status !== 'rejected' &&
-      r.submissionStatus !== 'pending' &&
-      r.submissionStatus !== 'rejected'
-    );
+    items = items
+      .filter((r: any) =>
+        (r.status === 'published' || r.status === 'approved' || r.submissionStatus === 'approved') &&
+        r.status !== 'pending' &&
+        r.status !== 'rejected' &&
+        r.status !== 'draft' &&
+        r.status !== 'archived' &&
+        r.submissionStatus !== 'pending' &&
+        r.submissionStatus !== 'rejected'
+      )
+      .map((r: any) => stripPrivateFieldsForPublic(r));
   }
   return res.json(items);
 });
@@ -1325,6 +1368,176 @@ app.delete('/api/resources/:id', verifyAdminAuth, async (req, res) => {
     }
   }
   res.json({ success: true, id, note: 'deleted_locally' });
+});
+
+// =========================================================================
+// SKILLS REGISTRY API ENDPOINTS (Firestore-backed, public published-only)
+// =========================================================================
+function normalizeServerSkill(raw: any): Record<string, any> {
+  const name = String(raw?.name || 'Untitled Skill').trim();
+  const slug = String(raw?.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'skill').trim();
+  return {
+    ...raw,
+    id: String(raw?.id || slug).trim(),
+    name,
+    slug,
+    category: String(raw?.category || 'Technology & Digital').trim(),
+    description: String(raw?.description || 'Essential workforce skill in Ghana.'),
+    level: raw?.level || 'Beginner',
+    demandLevel: raw?.demandLevel || 'High',
+    relatedSkills: Array.isArray(raw?.relatedSkills) ? raw.relatedSkills : [],
+    topCareers: Array.isArray(raw?.topCareers) ? raw.topCareers : [],
+    whatItIsUsedFor: Array.isArray(raw?.whatItIsUsedFor) ? raw.whatItIsUsedFor : [],
+    toolsAndSoftware: Array.isArray(raw?.toolsAndSoftware) ? raw.toolsAndSoftware : [],
+    certifications: Array.isArray(raw?.certifications) ? raw.certifications : [],
+    practicalProjects: Array.isArray(raw?.practicalProjects) ? raw.practicalProjects : [],
+    learningResources: Array.isArray(raw?.learningResources) ? raw.learningResources : [],
+    status: String(raw?.status || 'published').trim().toLowerCase(),
+    createdAt: raw?.createdAt || new Date().toISOString(),
+    updatedAt: raw?.updatedAt || new Date().toISOString()
+  };
+}
+
+// Get skills (public returns ONLY published skills; includeUnpublished strictly requires verified admin/editor token)
+app.get('/api/skills', async (req, res) => {
+  try {
+    const wantsUnpublished = req.query.includeUnpublished === 'true';
+    let includeUnpublished = false;
+    let adminToken: string | undefined;
+    if (wantsUnpublished) {
+      const authCheck = await getAdminTokenIfAuthorized(req);
+      if (!authCheck.isAdmin) {
+        return res.status(403).json({ error: 'Administrator privileges required to view unpublished skills.' });
+      }
+      includeUnpublished = true;
+      adminToken = authCheck.token;
+    }
+
+    const fsRes = await readCollectionFromFirestore('skills', {
+      publicStatuses: ['published'],
+      includeUnpublished,
+      adminToken
+    });
+    if (!fsRes.ok) {
+      console.warn('[API /api/skills] Firestore read note:', fsRes.error);
+      if (includeUnpublished) {
+        return res.status(503).json({ error: fsRes.error || 'Could not load skills from Firestore.' });
+      }
+    }
+
+    const remoteItems = fsRes.ok ? fsRes.items.map(normalizeServerSkill) : [];
+
+    // Seed with built-in VERIFIED_REAL_SKILLS, then let authoritative Firestore records override by id or slug
+    const byId = new Map<string, Record<string, any>>();
+    const slugToId = new Map<string, string>();
+    for (const def of VERIFIED_REAL_SKILLS) {
+      const norm = normalizeServerSkill(def);
+      byId.set(norm.id, norm);
+      slugToId.set(norm.slug.toLowerCase(), norm.id);
+    }
+
+    for (const remote of remoteItems) {
+      const existingId = byId.has(remote.id)
+        ? remote.id
+        : slugToId.get(remote.slug.toLowerCase());
+      if (existingId) {
+        const base = byId.get(existingId)!;
+        const merged: Record<string, any> = { ...base, ...remote, id: remote.id };
+        if (existingId !== remote.id) {
+          byId.delete(existingId);
+        }
+        byId.set(remote.id, merged);
+        slugToId.set(String(merged.slug || '').toLowerCase(), remote.id);
+      } else {
+        byId.set(remote.id, remote);
+        slugToId.set(remote.slug.toLowerCase(), remote.id);
+      }
+    }
+
+    let items = Array.from(byId.values());
+
+    if (!includeUnpublished) {
+      items = items
+        .filter((s) => (s.status || 'published').toLowerCase() === 'published')
+        .map((s) => stripPrivateFieldsForPublic(s));
+    }
+
+    const slugFilter = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+    if (slugFilter) {
+      items = items.filter(
+        (s) => s.slug.toLowerCase() === slugFilter || s.id.toLowerCase() === slugFilter
+      );
+    }
+
+    const categoryFilter = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+    if (categoryFilter && categoryFilter !== 'all' && categoryFilter !== 'all categories') {
+      items = items.filter((s) => String(s.category || '').trim().toLowerCase() === categoryFilter);
+    }
+
+    const levelFilter = typeof req.query.level === 'string' ? req.query.level.trim().toLowerCase() : '';
+    if (levelFilter && levelFilter !== 'all') {
+      items = items.filter((s) => String(s.level || '').trim().toLowerCase() === levelFilter);
+    }
+
+    const demandFilter = typeof req.query.demandLevel === 'string' ? req.query.demandLevel.trim().toLowerCase() : '';
+    if (demandFilter && demandFilter !== 'all') {
+      items = items.filter((s) => String(s.demandLevel || '').trim().toLowerCase() === demandFilter);
+    }
+
+    const searchFilter = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    if (searchFilter) {
+      items = items.filter((s) =>
+        String(s.name || '').toLowerCase().includes(searchFilter) ||
+        String(s.description || '').toLowerCase().includes(searchFilter) ||
+        String(s.detailedDescription || '').toLowerCase().includes(searchFilter) ||
+        String(s.category || '').toLowerCase().includes(searchFilter) ||
+        (Array.isArray(s.relatedSkills) && s.relatedSkills.some((r: string) => String(r).toLowerCase().includes(searchFilter))) ||
+        (Array.isArray(s.topCareers) && s.topCareers.some((c: string) => String(c).toLowerCase().includes(searchFilter))) ||
+        (Array.isArray(s.toolsAndSoftware) && s.toolsAndSoftware.some((t: string) => String(t).toLowerCase().includes(searchFilter)))
+      );
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(items);
+  } catch (err: any) {
+    console.error('[API /api/skills] Error:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to load skills.' });
+  }
+});
+
+// Save/Update skill (Admin only — fails honestly if Firestore write fails)
+app.post('/api/skills', verifyAdminAuth, async (req, res) => {
+  const item = req.body;
+  if (!item || !item.id || !item.name) {
+    return res.status(400).json({ error: 'Skill object with id and name is required.' });
+  }
+  const authHeader = req.headers.authorization;
+  const adminToken = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '').trim() : undefined;
+  const now = new Date().toISOString();
+  const normalized = normalizeServerSkill({
+    ...item,
+    isCustom: true,
+    updatedAt: now,
+    createdAt: item.createdAt || now,
+    ...(item.status === 'published' && !item.publishedAt ? { publishedAt: now } : {})
+  });
+  const writeRes = await writeDocToFirestoreRestOrAdmin('skills', normalized.id, normalized, adminToken);
+  if (!writeRes.ok) {
+    return res.status(503).json({ error: writeRes.error || 'Could not persist skill to Firestore.' });
+  }
+  return res.json({ success: true, skill: normalized });
+});
+
+// Delete skill (Admin only — fails honestly if Firestore delete fails)
+app.delete('/api/skills/:id', verifyAdminAuth, async (req, res) => {
+  const { id } = req.params;
+  const authHeader = req.headers.authorization;
+  const adminToken = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '').trim() : undefined;
+  const delRes = await deleteDocFromFirestoreRestOrAdmin('skills', id, adminToken);
+  if (!delRes.ok) {
+    return res.status(503).json({ error: delRes.error || 'Could not delete skill from Firestore.' });
+  }
+  return res.json({ success: true, id });
 });
 
 // =========================================================================
