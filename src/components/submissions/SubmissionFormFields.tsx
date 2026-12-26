@@ -318,15 +318,15 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       payload.pendingImageKey = uploadedCover.pendingImageKey;
       payload.imageFileName = uploadedCover.imageFileName;
       payload.imageUploadedAt = uploadedCover.imageUploadedAt;
-      payload.imageUrl = '';
-      payload.imageStorageKey = '';
+      if (savedCover.imageUrl) payload.imageUrl = '';
+      if (savedCover.imageStorageKey) payload.imageStorageKey = '';
     } else if (coverRemoved) {
       payload.removeImage = true;
-      payload.imageUrl = '';
-      payload.imageStorageKey = '';
-      payload.pendingImageKey = '';
-      payload.imageFileName = '';
-      payload.imageUploadedAt = '';
+      if (savedCover.imageUrl) payload.imageUrl = '';
+      if (savedCover.imageStorageKey) payload.imageStorageKey = '';
+      if (savedCover.pendingImageKey) payload.pendingImageKey = '';
+      if (savedCover.imageFileName) payload.imageFileName = '';
+      if (savedCover.imageUploadedAt) payload.imageUploadedAt = '';
     } else {
       if (savedCover.pendingImageKey) payload.pendingImageKey = savedCover.pendingImageKey;
       if (savedCover.imageUrl) payload.imageUrl = savedCover.imageUrl;

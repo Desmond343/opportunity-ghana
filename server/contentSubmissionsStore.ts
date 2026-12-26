@@ -849,7 +849,7 @@ export async function updateContentSubmissionInFirestore(
   id: string,
   updates: Record<string, any>,
   adminToken?: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; errorCode?: ContentSubmissionWriteErrorCode; httpStatus?: number }> {
   const cleanUpdates: Record<string, any> = {};
   for (const [k, v] of Object.entries(updates)) {
     if (v === undefined) continue;
@@ -861,16 +861,32 @@ export async function updateContentSubmissionInFirestore(
       await adminDb.collection(COLLECTION).doc(id).update(cleanUpdates);
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message || 'Failed to update content submission' };
+      const msg = err?.message || 'Failed to update content submission';
+      const isPerm = String(err?.code || msg).toLowerCase().includes('permission');
+      console.warn('[ContentSubmissionsStore] Admin SDK update error:', {
+        collection: COLLECTION,
+        submissionId: id,
+        updateKeys: Object.keys(cleanUpdates),
+        errorCode: isPerm ? 'permission_denied' : 'firestore_error',
+        error: msg
+      });
+      return { ok: false, error: msg, errorCode: isPerm ? 'permission_denied' : 'firestore_error' };
     }
   }
 
   if (!adminToken) {
-    return { ok: false, error: 'Admin authorization token required.' };
+    return {
+      ok: false,
+      error: 'Authorization token required.',
+      errorCode: 'permission_denied',
+      httpStatus: 401
+    };
   }
 
+  const { projectId, databaseId } = readAppletConfig();
+  const keys = Object.keys(cleanUpdates);
+
   try {
-    const keys = Object.keys(cleanUpdates);
     const qs = new URLSearchParams();
     for (const k of keys) qs.append('updateMask.fieldPaths', k);
 
@@ -890,11 +906,37 @@ export async function updateContentSubmissionInFirestore(
     });
     if (!resp.ok) {
       const errText = await resp.text().catch(() => '');
-      return { ok: false, error: parseFsError(errText, resp.status) };
+      const msg = parseFsError(errText, resp.status);
+      const isPerm = resp.status === 403 || msg.toUpperCase().includes('PERMISSION_DENIED');
+      console.warn('[ContentSubmissionsStore] Firestore REST update failed:', {
+        projectId,
+        databaseId,
+        collection: COLLECTION,
+        submissionId: id,
+        status: resp.status,
+        updateKeys: keys,
+        errorCode: isPerm ? 'permission_denied' : 'firestore_error',
+        error: msg
+      });
+      return {
+        ok: false,
+        error: msg,
+        errorCode: isPerm ? 'permission_denied' : 'firestore_error',
+        httpStatus: resp.status
+      };
     }
     return { ok: true };
   } catch (err: any) {
-    return { ok: false, error: err?.message || 'Failed to update content submission' };
+    const msg = err?.message || 'Failed to update content submission';
+    console.warn('[ContentSubmissionsStore] Firestore REST update exception:', {
+      projectId,
+      databaseId,
+      collection: COLLECTION,
+      submissionId: id,
+      updateKeys: keys,
+      error: msg
+    });
+    return { ok: false, error: msg, errorCode: 'network_error' };
   }
 }
 

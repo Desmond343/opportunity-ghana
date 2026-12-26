@@ -348,7 +348,7 @@ service cloud.firestore {
         (!('submissionHistory' in data) || (data.submissionHistory is list && data.submissionHistory.size() <= 30));
     }
 
-    function isOwnerCorrectionUpdateAllowed(existing, next) {
+    function isOwnerCorrectionUpdateAllowed(existing, next, submissionId) {
       return isAuthenticated() &&
         ('contributorId' in existing) &&
         existing.contributorId == request.auth.uid &&
@@ -372,20 +372,20 @@ service cloud.firestore {
         (
           !next.diff(existing).affectedKeys().hasAny(['pendingImageKey']) ||
           !('pendingImageKey' in next) ||
-          isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid, existing.id)
+          isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid, submissionId)
         ) &&
-        (!('originalData' in existing) || next.originalData == existing.originalData) &&
+        (!('originalData' in existing) || existing.originalData == null || next.originalData == existing.originalData) &&
         (
           (
             next.status == 'changes_requested' && (
-              (!('resubmissionCount' in existing) && !('resubmissionCount' in next)) ||
-              (('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount)
+              ((!('resubmissionCount' in existing) || existing.resubmissionCount == null) && !('resubmissionCount' in next)) ||
+              (('resubmissionCount' in existing) && existing.resubmissionCount is int && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount)
             )
           ) ||
           (
             next.status == 'resubmitted' && (
-              (!('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == 1) ||
-              (('resubmissionCount' in existing) && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount + 1)
+              ((!('resubmissionCount' in existing) || existing.resubmissionCount == null) && ('resubmissionCount' in next) && next.resubmissionCount == 1) ||
+              (('resubmissionCount' in existing) && existing.resubmissionCount is int && ('resubmissionCount' in next) && next.resubmissionCount == existing.resubmissionCount + 1)
             )
           )
         );
@@ -417,7 +417,7 @@ service cloud.firestore {
       allow read: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
       allow update: if isValidContentSubmissionPayload(request.resource.data) && (
         isAdminOrEditor() ||
-        isOwnerCorrectionUpdateAllowed(resource.data, request.resource.data)
+        isOwnerCorrectionUpdateAllowed(resource.data, request.resource.data, submissionId)
       );
       allow delete: if isAdminOrEditor();
     }

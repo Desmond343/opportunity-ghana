@@ -252,7 +252,28 @@ function appendHistoryEntry(
   return base.slice(-30);
 }
 
-function validateCoverImageUpdates(
+function stripUnchangedCoverFields(
+  fields: Record<string, string>,
+  existing?: ContentSubmissionRecord
+): Record<string, string> {
+  if (!existing) return fields;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    const prev = (existing as unknown as Record<string, unknown>)[key];
+    // Skip no-op empty writes when field is already absent or empty
+    if (value === '' && (prev === undefined || prev === null || prev === '')) {
+      continue;
+    }
+    // Skip identical unchanged values so unrelated edits never enter affectedKeys()
+    if (typeof prev === 'string' && prev === value) {
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+export function validateCoverImageUpdates(
   contentType: ContentSubmissionType,
   userId: string,
   submissionId: string,
@@ -288,14 +309,16 @@ function validateCoverImageUpdates(
 
   const rawUrl = body.imageUrl;
   const rawKey = body.imageStorageKey;
+  const rawPending = typeof body.pendingImageKey === 'string' ? body.pendingImageKey.trim() : '';
 
-  // Explicit empty string clears the cover image
-  if (rawUrl === '' && (rawKey === undefined || rawKey === '')) {
+  // Explicit empty string clears the cover image ONLY when no pending replacement image is attached
+  if (rawUrl === '' && (rawKey === undefined || rawKey === '') && !rawPending) {
     return {
       ok: true,
       fields: {
         imageUrl: '',
         imageStorageKey: '',
+        pendingImageKey: '',
         imageFileName: '',
         imageUploadedAt: ''
       }
@@ -373,7 +396,7 @@ function validateCoverImageUpdates(
  * Validates editable content fields for contributor draft save (strict=false) or resubmission (strict=true).
  * Never accepts status, ownership, or admin/review fields.
  */
-function buildValidatedContributorUpdates(
+export function buildValidatedContributorUpdates(
   contentType: ContentSubmissionType,
   userId: string,
   body: Record<string, any>,
@@ -432,7 +455,7 @@ function buildValidatedContributorUpdates(
   if (!coverCheck.ok) {
     return { ok: false, error: coverCheck.error };
   }
-  Object.assign(updates, coverCheck.fields);
+  Object.assign(updates, stripUnchangedCoverFields(coverCheck.fields, existing));
 
   if (contentType === 'opportunity') {
     const org = sanitizeText(body.organizationName !== undefined ? body.organizationName : existing.organizationName, 200);
@@ -1161,7 +1184,22 @@ export function createContentSubmissionsRouter() {
 
     const saveRes = await updateContentSubmissionInFirestore(id, updates, token);
     if (!saveRes.ok) {
-      return res.status(503).json({ success: false, error: saveRes.error || 'Could not save your changes right now.' });
+      const isPermDenied = saveRes.errorCode === 'permission_denied';
+      console.warn('[ContentSubmissionsRouter] Contributor draft save failed:', {
+        submissionId: id,
+        contentType: existing.contentType,
+        status: existing.status,
+        updateKeys: Object.keys(updates),
+        hasPendingImageKey: Boolean(updates.pendingImageKey),
+        httpStatus: saveRes.httpStatus,
+        errorCode: saveRes.errorCode,
+        error: saveRes.error
+      });
+      return res.status(isPermDenied ? 403 : 503).json({
+        success: false,
+        code: isPermDenied ? 'firestore_permission_denied' : 'database_write_failed',
+        error: saveRes.error || 'Could not save your changes right now.'
+      });
     }
 
     const refreshed = await getContentSubmissionForUserFromFirestore(id, userId, token);
@@ -1238,7 +1276,24 @@ export function createContentSubmissionsRouter() {
 
     const saveRes = await updateContentSubmissionInFirestore(id, updates, token);
     if (!saveRes.ok) {
-      return res.status(503).json({ success: false, error: saveRes.error || 'Could not resubmit your submission right now.' });
+      const isPermDenied = saveRes.errorCode === 'permission_denied';
+      console.warn('[ContentSubmissionsRouter] Contributor resubmit failed:', {
+        submissionId: id,
+        contentType: existing.contentType,
+        status: existing.status,
+        nextResubmissionCount: nextCount,
+        updateKeys: Object.keys(updates),
+        hasPendingImageKey: Boolean(updates.pendingImageKey),
+        hasOriginalDataUpdate: updates.originalData !== undefined,
+        httpStatus: saveRes.httpStatus,
+        errorCode: saveRes.errorCode,
+        error: saveRes.error
+      });
+      return res.status(isPermDenied ? 403 : 503).json({
+        success: false,
+        code: isPermDenied ? 'firestore_permission_denied' : 'database_write_failed',
+        error: saveRes.error || 'Could not resubmit your submission right now.'
+      });
     }
 
     // Trigger "Submission Resubmitted" notification for the original contributor (graceful)
