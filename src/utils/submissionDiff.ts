@@ -2,7 +2,7 @@ import type {
   ContentSubmission,
   ContentSubmissionSnapshot,
   ContentSubmissionType
-} from '../types/database';
+} from '../types/database.ts';
 
 export interface SubmissionFieldMeta {
   key: keyof ContentSubmissionSnapshot;

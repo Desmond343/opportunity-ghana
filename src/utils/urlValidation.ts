@@ -1,4 +1,4 @@
-import { Institution } from '../types/institution';
+import type { Institution } from '../types/institution.ts';
 
 export type InstitutionUrlKind = 'official' | 'admissions' | 'application' | 'student' | 'catalogue' | 'helpdesk';
 

@@ -1,4 +1,4 @@
-import { Skill } from '../../types/database';
+import type { Skill } from '../../types/database.ts';
 
 export const creativeSkills: Skill[] = [
   {
