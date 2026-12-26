@@ -47,6 +47,11 @@ export interface SubmitContentPayload {
   additionalInfo?: string;
   contributorEmail?: string;
   contributorName?: string;
+  imageUrl?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
 
   // Spam honeypot
   website?: string;
@@ -278,6 +283,11 @@ export interface SaveDraftPayload {
   contributorName?: string;
   contributorEmail?: string;
   imageUrl?: string;
+  imageStorageKey?: string;
+  pendingImageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
+  removeImage?: boolean;
 }
 
 export async function listMySubmissions(token: string): Promise<MySubmissionsListResponse> {

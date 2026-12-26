@@ -29,7 +29,7 @@ interface VerifiedFirebaseUser {
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9_-]{1,120}$/;
-const ALLOWED_ADMIN_ENTITIES = new Set(['opportunities', 'resources', 'public', 'stories']);
+const ALLOWED_ADMIN_ENTITIES = new Set(['opportunities', 'resources', 'skills', 'public', 'stories']);
 
 let jwksCache: { keys: JsonWebKey[]; expiresAt: number } | null = null;
 
@@ -371,7 +371,12 @@ export default {
       }
       const body = (await request.json().catch(() => ({}))) as { pendingKey?: string; entityType?: string };
       const pendingKey = String(body.pendingKey || '').trim();
-      const entityType = body.entityType === 'resources' ? 'resources' : 'opportunities';
+      const entityType =
+        body.entityType === 'resources'
+          ? 'resources'
+          : body.entityType === 'skills'
+          ? 'skills'
+          : 'opportunities';
 
       if (!isSafeKey(pendingKey) || !pendingKey.startsWith('pending/')) {
         return jsonResponse({ success: false, error: 'Invalid pending storage key.' }, 400, cors);

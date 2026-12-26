@@ -4,6 +4,12 @@ import { requireAdminOrEditor, requireAuth, type AuthenticatedRequest } from './
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../src/data/categories.ts';
 import { getSafeExternalUrl } from '../src/utils/urlValidation.ts';
 import {
+  isOwnedContentCoverPath,
+  isOwnedPendingR2Path,
+  isSafeCoverImageUrl,
+  sanitizeImageFileName
+} from '../src/utils/coverImageValidation.ts';
+import {
   computeSubmissionFieldChanges,
   extractSubmissionSnapshot,
   getAllowedCorrectionFieldKeys
@@ -246,12 +252,129 @@ function appendHistoryEntry(
   return base.slice(-30);
 }
 
+function validateCoverImageUpdates(
+  contentType: ContentSubmissionType,
+  userId: string,
+  body: Record<string, any>,
+  existing?: ContentSubmissionRecord,
+  isCreate = false
+): { ok: true; fields: Record<string, string> } | { ok: false; error: string } {
+  const fields: Record<string, string> = {};
+
+  if (body.removeImage === true) {
+    return {
+      ok: true,
+      fields: {
+        imageUrl: '',
+        imageStorageKey: '',
+        pendingImageKey: '',
+        imageFileName: '',
+        imageUploadedAt: ''
+      }
+    };
+  }
+
+  const hasAnyImageProp =
+    body.imageUrl !== undefined ||
+    body.imageStorageKey !== undefined ||
+    body.pendingImageKey !== undefined ||
+    body.imageFileName !== undefined ||
+    body.imageUploadedAt !== undefined;
+
+  if (!hasAnyImageProp) {
+    return { ok: true, fields };
+  }
+
+  const rawUrl = body.imageUrl;
+  const rawKey = body.imageStorageKey;
+
+  // Explicit empty string clears the cover image
+  if (rawUrl === '' && (rawKey === undefined || rawKey === '')) {
+    return {
+      ok: true,
+      fields: {
+        imageUrl: '',
+        imageStorageKey: '',
+        imageFileName: '',
+        imageUploadedAt: ''
+      }
+    };
+  }
+
+  if (rawUrl !== undefined) {
+    const check = isSafeCoverImageUrl(rawUrl);
+    if (!check.ok) {
+      return { ok: false, error: check.error || 'Invalid cover image URL.' };
+    }
+    if (check.value) {
+      fields.imageUrl = check.value;
+    } else if (rawUrl === '') {
+      fields.imageUrl = '';
+    }
+  }
+
+  if (rawKey !== undefined) {
+    const keyTrimmed = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (keyTrimmed === '') {
+      fields.imageStorageKey = '';
+    } else {
+      const matchesExisting =
+        !isCreate && existing?.imageStorageKey && existing.imageStorageKey === keyTrimmed;
+      if (!matchesExisting && !isOwnedContentCoverPath(keyTrimmed, contentType, userId)) {
+        return {
+          ok: false,
+          error: 'Cover image storage path is invalid or does not belong to your account.'
+        };
+      }
+      fields.imageStorageKey = keyTrimmed;
+    }
+  }
+
+  // Validate private Cloudflare R2 pending upload key (never requires a public imageUrl)
+  if (body.pendingImageKey !== undefined) {
+    const pendingTrimmed = typeof body.pendingImageKey === 'string' ? body.pendingImageKey.trim() : '';
+    if (pendingTrimmed === '') {
+      fields.pendingImageKey = '';
+    } else {
+      const matchesExistingPending =
+        !isCreate && existing?.pendingImageKey && existing.pendingImageKey === pendingTrimmed;
+      if (!matchesExistingPending && !isOwnedPendingR2Path(pendingTrimmed, userId)) {
+        return {
+          ok: false,
+          error: 'Pending cover image key is invalid or does not belong to your account.'
+        };
+      }
+      fields.pendingImageKey = pendingTrimmed;
+    }
+  }
+
+  // Require an HTTPS imageUrl if a new public storage key is attached (not required for pending private R2 uploads)
+  if (fields.imageStorageKey && !fields.imageUrl && !existing?.imageUrl) {
+    return { ok: false, error: 'A valid cover image URL is required with the uploaded image.' };
+  }
+
+  if (body.imageFileName !== undefined) {
+    fields.imageFileName = sanitizeImageFileName(body.imageFileName);
+  }
+
+  if (body.imageUploadedAt !== undefined) {
+    const ts = sanitizeText(body.imageUploadedAt, 64);
+    if (ts && !isValidIsoTimestamp(ts)) {
+      return { ok: false, error: 'Invalid cover image upload timestamp.' };
+    }
+    fields.imageUploadedAt = ts;
+  }
+
+  return { ok: true, fields };
+}
+
 /**
  * Validates editable content fields for contributor draft save (strict=false) or resubmission (strict=true).
  * Never accepts status, ownership, or admin/review fields.
  */
 function buildValidatedContributorUpdates(
   contentType: ContentSubmissionType,
+  userId: string,
   body: Record<string, any>,
   existing: ContentSubmissionRecord,
   strict: boolean
@@ -304,11 +427,11 @@ function buildValidatedContributorUpdates(
     updates.contributorName = sanitizeText(body.contributorName, 160);
   }
 
-  if (body.imageUrl !== undefined) {
-    const imgCheck = validateSafeUrl(body.imageUrl, 'Image URL', false);
-    if (!imgCheck.ok) return { ok: false, error: imgCheck.error || 'Invalid image URL.' };
-    updates.imageUrl = imgCheck.value || '';
+  const coverCheck = validateCoverImageUpdates(contentType, userId, body, existing, false);
+  if (!coverCheck.ok) {
+    return { ok: false, error: coverCheck.error };
   }
+  Object.assign(updates, coverCheck.fields);
 
   if (contentType === 'opportunity') {
     const org = sanitizeText(body.organizationName !== undefined ? body.organizationName : existing.organizationName, 200);
@@ -437,7 +560,29 @@ function buildValidatedContributorUpdates(
   return { ok: true, updates };
 }
 
-function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, reviewerEmail: string): {
+function extractPublishableCoverFields(submission: ContentSubmissionRecord): Record<string, string> {
+  const urlCheck = isSafeCoverImageUrl(submission.imageUrl);
+  if (!urlCheck.ok || !urlCheck.value) {
+    return {};
+  }
+  const fields: Record<string, string> = {
+    imageUrl: urlCheck.value,
+    imageAlt: submission.title
+  };
+  if (submission.imageStorageKey) {
+    fields.imagePath = submission.imageStorageKey;
+    fields.imageStorageKey = submission.imageStorageKey;
+  }
+  if (submission.imageFileName) {
+    fields.imageFileName = submission.imageFileName;
+  }
+  if (submission.imageUploadedAt) {
+    fields.imageUploadedAt = submission.imageUploadedAt;
+  }
+  return fields;
+}
+
+export function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, reviewerEmail: string): {
   collection: 'opportunities' | 'resources' | 'skills';
   entityId: string;
   data: Record<string, any>;
@@ -445,6 +590,7 @@ function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, revi
   const now = new Date().toISOString();
   const baseSlug = slugify(submission.title);
   const shortSuffix = submission.id.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, 'x');
+  const coverFields = extractPublishableCoverFields(submission);
 
   if (submission.contentType === 'opportunity') {
     const entityId = `opp-sub-${shortSuffix}-${Date.now().toString(36)}`;
@@ -471,6 +617,7 @@ function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, revi
         officialUrl: submission.applicationUrl || submission.primaryUrl || '',
         sourceUrl: submission.sourceUrl || submission.applicationUrl || submission.primaryUrl || '',
         contactInfo: submission.contactInfo || '',
+        ...coverFields,
         isUserSubmitted: true,
         submissionId: submission.id,
         status: 'published',
@@ -517,6 +664,7 @@ function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, revi
         courseUrl: submission.accessUrl || submission.primaryUrl || '',
         sourceUrl: submission.accessUrl || submission.primaryUrl || '',
         verificationNotes: submission.additionalInfo || '',
+        ...coverFields,
         isUserSubmitted: true,
         submissionId: submission.id,
         status: 'published',
@@ -557,6 +705,7 @@ function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, revi
       toolsAndSoftware: [],
       certifications: [],
       practicalProjects: [],
+      ...coverFields,
       source: 'Community Submission (Verified)',
       verificationStatus: 'verified',
       lastVerifiedAt: now,
@@ -787,6 +936,27 @@ export function createContentSubmissionsRouter() {
         record.additionalInfo = sanitizeText(body.additionalInfo, 3000, true) || undefined;
       }
 
+      // 4b. Optional cover image validation (never mandatory; strictly enforces HTTPS and owner Storage path)
+      const coverValidation = validateCoverImageUpdates(contentType, verifiedUserId, body, undefined, true);
+      if (!coverValidation.ok) {
+        return res.status(400).json({ success: false, error: coverValidation.error });
+      }
+      if (coverValidation.fields.imageUrl) {
+        record.imageUrl = coverValidation.fields.imageUrl;
+      }
+      if (coverValidation.fields.imageStorageKey) {
+        record.imageStorageKey = coverValidation.fields.imageStorageKey;
+      }
+      if (coverValidation.fields.pendingImageKey) {
+        record.pendingImageKey = coverValidation.fields.pendingImageKey;
+      }
+      if (coverValidation.fields.imageFileName) {
+        record.imageFileName = coverValidation.fields.imageFileName;
+      }
+      if (coverValidation.fields.imageUploadedAt) {
+        record.imageUploadedAt = coverValidation.fields.imageUploadedAt;
+      }
+
       // 5. Duplicate submission check (recent in-memory + Firestore when Admin SDK credentialed)
       if (isRecentlySubmitted(contentType, record.title, record.primaryUrl)) {
         return res.status(409).json({
@@ -941,7 +1111,7 @@ export function createContentSubmissionsRouter() {
     }
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const validated = buildValidatedContributorUpdates(existing.contentType, body, existing, false);
+    const validated = buildValidatedContributorUpdates(existing.contentType, userId, body, existing, false);
     if (!validated.ok) {
       return res.status(400).json({ success: false, error: validated.error });
     }
@@ -1013,7 +1183,7 @@ export function createContentSubmissionsRouter() {
     }
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const validated = buildValidatedContributorUpdates(existing.contentType, body, existing, true);
+    const validated = buildValidatedContributorUpdates(existing.contentType, userId, body, existing, true);
     if (!validated.ok) {
       return res.status(400).json({ success: false, error: validated.error });
     }
@@ -1298,6 +1468,43 @@ export function createContentSubmissionsRouter() {
       if (check.value) {
         updates.accessUrl = check.value;
         updates.primaryUrl = check.value;
+      }
+    }
+    if (body.removeImage === true) {
+      updates.imageUrl = '';
+      updates.imageStorageKey = '';
+      updates.pendingImageKey = '';
+      updates.imageFileName = '';
+      updates.imageUploadedAt = '';
+    } else {
+      if (body.imageUrl !== undefined) {
+        const imgCheck = isSafeCoverImageUrl(body.imageUrl);
+        if (!imgCheck.ok) return res.status(400).json({ success: false, error: imgCheck.error });
+        updates.imageUrl = imgCheck.value || '';
+      }
+      if (body.imageStorageKey !== undefined) {
+        const sk = sanitizeText(body.imageStorageKey, 500);
+        if (sk && (sk.includes('..') || sk.includes('\\') || sk.includes('//'))) {
+          return res.status(400).json({ success: false, error: 'Invalid image storage key.' });
+        }
+        updates.imageStorageKey = sk;
+      }
+      if (body.pendingImageKey !== undefined) {
+        const pk = sanitizeText(body.pendingImageKey, 500);
+        if (pk && (pk.includes('..') || pk.includes('\\') || pk.includes('//') || !pk.startsWith('pending/'))) {
+          return res.status(400).json({ success: false, error: 'Invalid pending image key.' });
+        }
+        updates.pendingImageKey = pk;
+      }
+      if (body.imageFileName !== undefined) {
+        updates.imageFileName = sanitizeImageFileName(body.imageFileName);
+      }
+      if (body.imageUploadedAt !== undefined) {
+        const ts = sanitizeText(body.imageUploadedAt, 64);
+        if (ts && !isValidIsoTimestamp(ts)) {
+          return res.status(400).json({ success: false, error: 'Invalid cover image upload timestamp.' });
+        }
+        updates.imageUploadedAt = ts;
       }
     }
 

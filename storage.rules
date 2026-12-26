@@ -45,5 +45,20 @@ service firebase.storage {
       allow write: if isAdminOrEditor() && isValidImage();
       allow delete: if isAdminOrEditor();
     }
+
+    // Community submission cover images (Opportunities, Resources, Skills)
+    // Organized by content type and owner UID. Tokenized download URLs serve approved/public cards
+    // while blocking unauthorized un-tokenized reads, listing, overwrites, and cross-user access.
+    match /content-covers/{contentType}/{userId}/{filename} {
+      allow read: if isAdminOrEditor() || (isAuthenticated() && request.auth.uid == userId);
+      allow create: if isAuthenticated() &&
+        request.auth.uid == userId &&
+        contentType in ['opportunities', 'resources', 'skills'] &&
+        isValidImage() &&
+        filename.matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$') &&
+        filename.size() <= 160;
+      allow update: if false;
+      allow delete: if isAdminOrEditor() || (isAuthenticated() && request.auth.uid == userId);
+    }
   }
 }

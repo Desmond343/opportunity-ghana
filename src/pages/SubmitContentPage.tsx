@@ -409,6 +409,7 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
             acknowledgement={activeAck!}
             defaultEmail={currentUser?.email || ''}
             defaultName={currentUser?.name || ''}
+            userId={currentUser?.id}
             getAuthToken={getIdToken}
             onBack={() => onNavigate('/submit-content/select')}
             onSuccess={handleSuccess}

@@ -74,6 +74,9 @@
         "sourceUrl": { "type": "string" },
         "imageUrl": { "type": "string" },
         "imagePath": { "type": "string" },
+        "imageStorageKey": { "type": "string" },
+        "imageFileName": { "type": "string" },
+        "imageUploadedAt": { "type": "string" },
         "publishedAt": { "type": "string" },
         "deadline": { "type": "string" },
         "status": { "type": "string", "enum": ["draft", "pending_review", "published", "closed", "archived"] },
@@ -108,6 +111,9 @@
         "enrollmentUrl": { "type": "string" },
         "imageUrl": { "type": "string" },
         "imagePath": { "type": "string" },
+        "imageStorageKey": { "type": "string" },
+        "imageFileName": { "type": "string" },
+        "imageUploadedAt": { "type": "string" },
         "status": { "type": "string" }
       },
       "required": ["id", "title", "slug", "resourceType", "isFree"]
@@ -265,6 +271,8 @@
         "additionalInfo": { "type": "string", "maxLength": 3000 },
         "imageUrl": { "type": "string", "maxLength": 1000 },
         "imageStorageKey": { "type": "string", "maxLength": 500 },
+        "imageFileName": { "type": "string", "maxLength": 200 },
+        "imageUploadedAt": { "type": "string", "maxLength": 64 },
         "pendingImageKey": { "type": "string", "maxLength": 500 },
         "manualAcknowledged": { "type": "boolean" },
         "manualVersion": { "type": "string", "maxLength": 32 },
@@ -434,6 +442,28 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["dateKey", "totalVisitors", "uniqueVisitors", "returningVisitors", "totalPageViews", "sessions"]
+    },
+    "skills": {
+      "title": "Skill",
+      "description": "Published career and vocational skills directory entries",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "slug": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "imageAlt": { "type": "string" },
+        "imagePath": { "type": "string" },
+        "imageStorageKey": { "type": "string" },
+        "imageFileName": { "type": "string" },
+        "imageUploadedAt": { "type": "string" },
+        "status": { "type": "string", "enum": ["published", "pending", "review", "rejected", "archived"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "slug", "category", "description", "status"]
     }
   },
   "firestore": {
@@ -452,6 +482,10 @@
     "/resources/{resourceId}": {
       "schema": "resources",
       "description": "Learning courses and bootcamps"
+    },
+    "/skills/{skillId}": {
+      "schema": "skills",
+      "description": "Published career and vocational skills"
     },
     "/applications/{applicationId}": {
       "schema": "applications",

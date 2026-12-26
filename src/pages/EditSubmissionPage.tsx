@@ -320,7 +320,12 @@ export const EditSubmissionPage: React.FC<EditSubmissionPageProps> = ({
         mode="edit"
         initialValues={submission}
         highlightedFields={flaggedFields}
+        userId={currentUser?.id}
         existingImageUrl={submission.imageUrl}
+        existingImageStorageKey={submission.imageStorageKey}
+        existingPendingImageKey={submission.pendingImageKey}
+        existingImageFileName={submission.imageFileName}
+        existingImageUploadedAt={submission.imageUploadedAt}
         getAuthToken={getIdToken}
         onBack={() => onNavigate('/my-submissions')}
         onSaveDraft={handleSaveDraft}

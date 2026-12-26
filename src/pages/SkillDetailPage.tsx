@@ -7,6 +7,7 @@ import { Badge } from '../components/common/Badge';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
 import { ResourceCard } from '../components/cards/ResourceCard';
 import { EditorialParagraphs } from '../components/common/EditorialArticle';
+import { resolveSkillMedia } from '../utils/cardBackgrounds';
 import {
   ChevronLeft,
   Briefcase,
@@ -44,6 +45,11 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
   const [copiedShare, setCopiedShare] = useState(false);
   const [relatedOpportunities, setRelatedOpportunities] = useState<Opportunity[]>([]);
   const [relatedCourses, setRelatedCourses] = useState<Resource[]>([]);
+  const [coverImgError, setCoverImgError] = useState(false);
+
+  useEffect(() => {
+    setCoverImgError(false);
+  }, [skill?.imageUrl, slug]);
 
   useEffect(() => {
     let active = true;
@@ -246,21 +252,52 @@ export const SkillDetailPage: React.FC<SkillDetailPageProps> = ({ slug, onNaviga
           </div>
         </div>
 
-        {/* Visual Header Image (if available) */}
-        {skill.imageUrl && (
-          <div className="relative rounded-2xl overflow-hidden h-56 sm:h-72 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-            <img
-              src={skill.imageUrl}
-              alt={skill.imageAlt || skill.name}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent flex items-end p-5">
-              <span className="text-xs text-white/90 font-medium drop-shadow-md">
-                {skill.imageAlt || `${skill.name} vocational & professional competency in Ghana`}
-              </span>
+        {/* Visual Header Image or Clean Category Gradient Placeholder */}
+        {(() => {
+          const media = resolveSkillMedia(skill);
+          const showCoverImage = Boolean(media.imageUrl) && !coverImgError;
+          return (
+            <div
+              className="relative rounded-2xl overflow-hidden h-52 sm:h-72 border border-slate-200/80 dark:border-slate-800 shadow-xs bg-slate-950"
+              style={{ background: !showCoverImage ? media.gradient.cssGradient : undefined }}
+            >
+              {showCoverImage ? (
+                <>
+                  <img
+                    src={media.imageUrl!}
+                    alt={skill.imageAlt || skill.name}
+                    loading="lazy"
+                    className="w-full h-full object-cover"
+                    onError={() => setCoverImgError(true)}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent flex items-end p-5 pointer-events-none">
+                    <span className="text-xs text-white/95 font-medium drop-shadow-md">
+                      {skill.imageAlt || `${skill.name} vocational & professional competency in Ghana`}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="relative w-full h-full flex flex-col justify-end p-6 sm:p-8 overflow-hidden">
+                  <div className="absolute inset-0 opacity-12 bg-[radial-gradient(#FCD116_1px,transparent_1px)] [background-size:16px_16px] pointer-events-none" />
+                  <div className="relative z-10 space-y-1.5">
+                    <span
+                      className="text-[11px] font-extrabold uppercase tracking-widest"
+                      style={{ color: media.gradient.accentColor }}
+                    >
+                      {skill.category}
+                    </span>
+                    <p className="text-lg sm:text-2xl font-bold text-white leading-tight">
+                      {skill.name}
+                    </p>
+                    <p className="text-xs text-white/80 font-medium">
+                      {skill.level || 'All Levels'} • {skill.demandLevel || 'High'} Demand in Ghana
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </section>
 
       {/* Main Two-Column Layout */}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ResolvedCardMedia } from '../../utils/cardBackgrounds';
 import {
   Cpu,
@@ -166,6 +166,11 @@ export const CardVisualHeader: React.FC<CardVisualHeaderProps> = ({
 }) => {
   const [usedFallback, setUsedFallback] = useState(false);
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setUsedFallback(false);
+    setImageError(false);
+  }, [media.imageUrl]);
 
   const fallbackLocalUrl =
     media.gradient.id === 'scholarships' || media.gradient.id === 'education' || media.gradient.id === 'study abroad'

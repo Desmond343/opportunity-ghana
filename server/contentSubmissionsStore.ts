@@ -54,6 +54,8 @@ export interface ContentSubmissionRecord {
   additionalInfo?: string;
   imageUrl?: string;
   imageStorageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
   pendingImageKey?: string;
 
   // Manual acknowledgement
@@ -154,6 +156,8 @@ const STRING_FIELDS: Array<keyof ContentSubmissionRecord> = [
   'additionalInfo',
   'imageUrl',
   'imageStorageKey',
+  'imageFileName',
+  'imageUploadedAt',
   'pendingImageKey',
   'manualVersion',
   'acknowledgedAt',

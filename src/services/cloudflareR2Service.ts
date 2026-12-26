@@ -10,8 +10,9 @@ export const R2_ALLOWED_IMAGE_TYPES = [
 ];
 
 export const R2_MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://opportunity-ghana-uploads.kojoasare293.workers.dev';
 
-export type R2AdminEntityType = 'opportunities' | 'resources' | 'public' | 'stories';
+export type R2AdminEntityType = 'opportunities' | 'resources' | 'skills' | 'public' | 'stories';
 
 export interface R2UploadResult {
   success: true;
@@ -66,16 +67,16 @@ function getWorkerBaseUrl(): string {
   }
   const trimmed = String(raw || '').trim().replace(/\/+$/, '');
   if (!trimmed || trimmed.includes('your-') || trimmed.includes('MY_')) {
-    return '';
+    return DEFAULT_CLOUDFLARE_WORKER_URL;
   }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return '';
+      return DEFAULT_CLOUDFLARE_WORKER_URL;
     }
     return trimmed;
   } catch {
-    return '';
+    return DEFAULT_CLOUDFLARE_WORKER_URL;
   }
 }
 
@@ -107,7 +108,7 @@ export function isSafeStorageKey(key?: string): boolean {
  */
 export function isR2StorageKey(key?: string): boolean {
   if (!key || typeof key !== 'string') return false;
-  return /^(profiles|pending|opportunities|resources|public|stories)\//.test(key.trim());
+  return /^(profiles|pending|opportunities|resources|skills|public|stories)\//.test(key.trim());
 }
 
 async function getRequiredIdToken(explicitToken?: string | null, forceRefresh = false): Promise<string> {
@@ -344,7 +345,7 @@ export const CloudflareR2Service = {
     submissionId: string,
     options: {
       pendingKey: string;
-      entityType?: 'opportunities' | 'resources';
+      entityType?: 'opportunities' | 'resources' | 'skills';
       token?: string | null;
     }
   ): Promise<R2ApproveResult> {

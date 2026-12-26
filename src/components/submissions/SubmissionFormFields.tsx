@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, Image as ImageIcon, Loader2, Save, Send, X } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Save, Send, X } from 'lucide-react';
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
 import { getSafeExternalUrl } from '../../utils/urlValidation';
+import { ImageUploadField } from '../common/ImageUploadField';
+import { CloudflareR2Service } from '../../services/cloudflareR2Service';
+import {
+  COVER_IMAGE_HELPER_COPY,
+  isOwnedPendingR2Path,
+  sanitizeImageFileName
+} from '../../utils/coverImageValidation';
 import {
   ContentSkillLevel,
   ContentSubmission,
@@ -19,6 +26,7 @@ interface SubmissionFormFieldsProps {
   acknowledgement?: ManualAcknowledgement;
   defaultEmail?: string;
   defaultName?: string;
+  userId?: string;
   getAuthToken: () => Promise<string | null>;
   onBack: () => void;
   onSuccess?: (result: { id: string; contentType: ContentSubmissionType; submittedAt: string }) => void;
@@ -26,6 +34,10 @@ interface SubmissionFormFieldsProps {
   initialValues?: Partial<ContentSubmission>;
   highlightedFields?: string[];
   existingImageUrl?: string;
+  existingImageStorageKey?: string;
+  existingPendingImageKey?: string;
+  existingImageFileName?: string;
+  existingImageUploadedAt?: string;
   onSaveDraft?: (data: SaveDraftPayload) => Promise<{ ok: boolean; error?: string; message?: string }>;
   onResubmit?: (data: SaveDraftPayload) => Promise<{ ok: boolean; error?: string; message?: string }>;
   savingDraft?: boolean;
@@ -69,6 +81,7 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   acknowledgement,
   defaultEmail = '',
   defaultName = '',
+  userId,
   getAuthToken,
   onBack,
   onSuccess,
@@ -76,6 +89,10 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   initialValues,
   highlightedFields = [],
   existingImageUrl,
+  existingImageStorageKey,
+  existingPendingImageKey,
+  existingImageFileName,
+  existingImageUploadedAt,
   onSaveDraft,
   onResubmit,
   savingDraft = false,
@@ -129,11 +146,45 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     initialValues?.relatedLearningResources || ''
   );
 
+  // Optional cover image state (Opportunities, Resources, and Skills -> private Cloudflare R2 PENDING_MEDIA bucket)
+  const [savedCover, setSavedCover] = useState<{
+    imageUrl?: string;
+    imageStorageKey?: string;
+    pendingImageKey?: string;
+    imageFileName?: string;
+    imageUploadedAt?: string;
+  }>(() => ({
+    imageUrl: existingImageUrl || initialValues?.imageUrl,
+    imageStorageKey: existingImageStorageKey || initialValues?.imageStorageKey,
+    pendingImageKey: existingPendingImageKey || initialValues?.pendingImageKey,
+    imageFileName: existingImageFileName || initialValues?.imageFileName,
+    imageUploadedAt: existingImageUploadedAt || initialValues?.imageUploadedAt
+  }));
+  const [selectedCoverFile, setSelectedCoverFile] = useState<File | null>(null);
+  const [selectedCoverOriginalName, setSelectedCoverOriginalName] = useState<string | null>(null);
+  const [coverRemoved, setCoverRemoved] = useState(false);
+  const [coverUploadProgress, setCoverUploadProgress] = useState<number | null>(null);
+  const [coverUploadError, setCoverUploadError] = useState<string | null>(null);
+  const [coverUploadSuccess, setCoverUploadSuccess] = useState<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverFieldKey, setCoverFieldKey] = useState(0);
+  const draftUploadIdRef = useRef<string>(
+    initialValues?.id ||
+      `draft_${contentType === 'opportunity' ? 'opp' : contentType === 'resource' ? 'res' : 'skl'}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  // Tracks an already-uploaded private pending R2 file for the current selected File to prevent duplicate uploads on retry
+  type PendingCoverUploadResult = {
+    pendingImageKey: string;
+    imageFileName: string;
+    imageUploadedAt: string;
+  };
+  const uploadedCoverCacheRef = useRef<{ file: File; result: PendingCoverUploadResult } | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [showResubmitConfirm, setShowResubmitConfirm] = useState(false);
-  const isBusy = submitting || savingDraft || resubmitting;
+  const isBusy = submitting || savingDraft || resubmitting || uploadingCover;
 
   const validateClient = (): string | null => {
     if (title.trim().length < 3) {
@@ -177,7 +228,71 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     return null;
   };
 
-  const buildDraftPayload = (): SaveDraftPayload => {
+  const ensureSelectedCoverUploaded = async (
+    explicitToken?: string | null
+  ): Promise<
+    | { ok: true; result: { pendingImageKey: string; imageFileName: string; imageUploadedAt: string } | null; newlyUploaded: boolean }
+    | { ok: false; error: string }
+  > => {
+    if (!selectedCoverFile) {
+      return { ok: true, result: null, newlyUploaded: false };
+    }
+    if (uploadedCoverCacheRef.current && uploadedCoverCacheRef.current.file === selectedCoverFile) {
+      return { ok: true, result: uploadedCoverCacheRef.current.result, newlyUploaded: false };
+    }
+    if (!userId) {
+      return { ok: false, error: 'Please sign in before uploading a cover image.' };
+    }
+
+    setCoverUploadError(null);
+    setCoverUploadSuccess(null);
+    setUploadingCover(true);
+    setCoverUploadProgress(5);
+    try {
+      const token = explicitToken || (await getAuthToken());
+      if (!token) {
+        throw new Error('Your sign-in session is required to upload a cover image. Please sign in and try again.');
+      }
+      const uploadResult = await CloudflareR2Service.uploadSubmissionImage(
+        draftUploadIdRef.current,
+        selectedCoverFile,
+        {
+          token,
+          onProgress: (pct) => setCoverUploadProgress(pct)
+        }
+      );
+      const pendingMeta = {
+        pendingImageKey: uploadResult.storageKey,
+        imageFileName: sanitizeImageFileName(selectedCoverOriginalName || selectedCoverFile.name) || 'cover-image',
+        imageUploadedAt: uploadResult.uploadedAt || new Date().toISOString()
+      };
+      uploadedCoverCacheRef.current = { file: selectedCoverFile, result: pendingMeta };
+      setCoverUploadProgress(null);
+      setCoverUploadSuccess('Cover image uploaded privately. It will be visible publicly after administrator approval.');
+      return { ok: true, result: pendingMeta, newlyUploaded: true };
+    } catch (err: any) {
+      setCoverUploadProgress(null);
+      const msg = err?.message || 'Failed to upload cover image to Cloudflare R2. Please retry or remove it to submit without an image.';
+      setCoverUploadError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const safelyDeleteOldPendingCover = async (oldPendingKey?: string, newPendingKey?: string, token?: string | null) => {
+    if (!oldPendingKey || !userId) return;
+    if (newPendingKey && oldPendingKey === newPendingKey) return;
+    if (initialValues?.publishedEntityId) return;
+    if (!isOwnedPendingR2Path(oldPendingKey, userId)) return;
+    const authToken = token || (await getAuthToken().catch(() => null));
+    if (!authToken) return;
+    await CloudflareR2Service.deleteImage(oldPendingKey, authToken).catch(() => {});
+  };
+
+  const buildDraftPayload = (
+    uploadedCover?: { pendingImageKey: string; imageFileName: string; imageUploadedAt: string } | null
+  ): SaveDraftPayload => {
     const payload: SaveDraftPayload = {
       title: title.trim(),
       category,
@@ -186,8 +301,25 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       contributorEmail: contributorEmail.trim() || undefined
     };
 
-    if (existingImageUrl) {
-      payload.imageUrl = existingImageUrl;
+    if (uploadedCover) {
+      payload.pendingImageKey = uploadedCover.pendingImageKey;
+      payload.imageFileName = uploadedCover.imageFileName;
+      payload.imageUploadedAt = uploadedCover.imageUploadedAt;
+      payload.imageUrl = '';
+      payload.imageStorageKey = '';
+    } else if (coverRemoved) {
+      payload.removeImage = true;
+      payload.imageUrl = '';
+      payload.imageStorageKey = '';
+      payload.pendingImageKey = '';
+      payload.imageFileName = '';
+      payload.imageUploadedAt = '';
+    } else {
+      if (savedCover.pendingImageKey) payload.pendingImageKey = savedCover.pendingImageKey;
+      if (savedCover.imageUrl) payload.imageUrl = savedCover.imageUrl;
+      if (savedCover.imageStorageKey) payload.imageStorageKey = savedCover.imageStorageKey;
+      if (savedCover.imageFileName) payload.imageFileName = savedCover.imageFileName;
+      if (savedCover.imageUploadedAt) payload.imageUploadedAt = savedCover.imageUploadedAt;
     }
 
     if (contentType === 'opportunity') {
@@ -225,11 +357,47 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       setError('Please enter a valid email address or leave your contact email blank.');
       return;
     }
-    const res = await onSaveDraft(buildDraftPayload());
+
+    const oldPendingKey = savedCover.pendingImageKey;
+    const token = await getAuthToken().catch(() => null);
+    const uploadCheck = await ensureSelectedCoverUploaded(token);
+    if (!uploadCheck.ok) {
+      setError(uploadCheck.error);
+      return;
+    }
+
+    const res = await onSaveDraft(buildDraftPayload(uploadCheck.result));
     if (!res.ok) {
+      // Do not keep orphaned newly uploaded pending R2 file when save fails
+      if (uploadCheck.newlyUploaded && uploadCheck.result && token) {
+        await CloudflareR2Service.deleteImage(uploadCheck.result.pendingImageKey, token).catch(() => {});
+        uploadedCoverCacheRef.current = null;
+        setCoverUploadSuccess(null);
+      }
       setError(res.error || 'Could not save your changes right now. Please try again.');
       return;
     }
+
+    // DB update succeeded — now safely remove previous unreferenced pending R2 file if replaced or removed
+    if (uploadCheck.result) {
+      await safelyDeleteOldPendingCover(oldPendingKey, uploadCheck.result.pendingImageKey, token);
+      setSavedCover({
+        pendingImageKey: uploadCheck.result.pendingImageKey,
+        imageFileName: uploadCheck.result.imageFileName,
+        imageUploadedAt: uploadCheck.result.imageUploadedAt
+      });
+      setSelectedCoverFile(null);
+      setSelectedCoverOriginalName(null);
+      setCoverRemoved(false);
+      uploadedCoverCacheRef.current = null;
+      setCoverFieldKey((k) => k + 1);
+    } else if (coverRemoved) {
+      await safelyDeleteOldPendingCover(oldPendingKey, undefined, token);
+      setSavedCover({});
+      setCoverRemoved(false);
+      setCoverUploadSuccess(null);
+    }
+
     setDraftNotice(res.message || 'Your changes have been saved. This submission has not been resubmitted yet.');
   };
 
@@ -237,10 +405,32 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     if (!onResubmit) return;
     setError(null);
     setDraftNotice(null);
-    const res = await onResubmit(buildDraftPayload());
+
+    const oldPendingKey = savedCover.pendingImageKey;
+    const token = await getAuthToken().catch(() => null);
+    const uploadCheck = await ensureSelectedCoverUploaded(token);
+    if (!uploadCheck.ok) {
+      setShowResubmitConfirm(false);
+      setError(uploadCheck.error);
+      return;
+    }
+
+    const res = await onResubmit(buildDraftPayload(uploadCheck.result));
     setShowResubmitConfirm(false);
     if (!res.ok) {
+      if (uploadCheck.newlyUploaded && uploadCheck.result && token) {
+        await CloudflareR2Service.deleteImage(uploadCheck.result.pendingImageKey, token).catch(() => {});
+        uploadedCoverCacheRef.current = null;
+        setCoverUploadSuccess(null);
+      }
       setError(res.error || 'Could not resubmit your submission right now. Please try again.');
+      return;
+    }
+
+    if (uploadCheck.result) {
+      await safelyDeleteOldPendingCover(oldPendingKey, uploadCheck.result.pendingImageKey, token);
+    } else if (coverRemoved) {
+      await safelyDeleteOldPendingCover(oldPendingKey, undefined, token);
     }
   };
 
@@ -266,7 +456,26 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     }
 
     setSubmitting(true);
+    let newlyUploadedCover: { pendingImageKey: string; imageFileName: string; imageUploadedAt: string } | null = null;
     try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError(
+          'Your Opportunity Ghana account is required to submit content. Sign in or register for free to share opportunities, resources and skills with our community.'
+        );
+        return;
+      }
+
+      // Upload optional cover image to private Cloudflare R2 PENDING_MEDIA bucket only if user selected one
+      if (selectedCoverFile) {
+        const uploadCheck = await ensureSelectedCoverUploaded(token);
+        if (!uploadCheck.ok) {
+          setError(uploadCheck.error);
+          return;
+        }
+        newlyUploadedCover = uploadCheck.result;
+      }
+
       const payload: SubmitContentPayload = {
         contentType,
         title: title.trim(),
@@ -279,6 +488,12 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
         manualVersion: acknowledgement.manualVersion,
         acknowledgedAt: acknowledgement.acknowledgedAt
       };
+
+      if (newlyUploadedCover) {
+        payload.pendingImageKey = newlyUploadedCover.pendingImageKey;
+        payload.imageFileName = newlyUploadedCover.imageFileName;
+        payload.imageUploadedAt = newlyUploadedCover.imageUploadedAt;
+      }
 
       if (contentType === 'opportunity') {
         payload.organizationName = organizationName.trim();
@@ -303,20 +518,20 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
         payload.additionalInfo = additionalInfo.trim() || undefined;
       }
 
-      const token = await getAuthToken();
-      if (!token) {
-        setError(
-          'Your Opportunity Ghana account is required to submit content. Sign in or register for free to share opportunities, resources and skills with our community.'
-        );
-        return;
-      }
       const result = await submitContent(payload, token);
 
       if (!result.success || !result.id) {
+        // Best-effort cleanup so failed submissions never leave orphaned pending images in Cloudflare R2
+        if (newlyUploadedCover?.pendingImageKey) {
+          await CloudflareR2Service.deleteImage(newlyUploadedCover.pendingImageKey, token).catch(() => {});
+          uploadedCoverCacheRef.current = null;
+          setCoverUploadSuccess(null);
+        }
         setError(result.error || 'Could not submit your content. Please try again.');
         return;
       }
 
+      uploadedCoverCacheRef.current = null;
       onSuccess?.({
         id: result.id,
         contentType,
@@ -354,25 +569,6 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
           </div>
         )}
       </div>
-
-      {existingImageUrl && getSafeExternalUrl(existingImageUrl) && (
-        <div className="mt-6 flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4">
-          <img
-            src={getSafeExternalUrl(existingImageUrl)!}
-            alt="Existing submission attachment"
-            className="h-20 w-32 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-          />
-          <div className="text-xs space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
-              <ImageIcon className="h-4 w-4 text-[#006B3F] dark:text-emerald-400" />
-              <span>Existing Attachment Preserved</span>
-            </div>
-            <p className="text-slate-600 dark:text-slate-300">
-              Your previously attached image will remain linked to this submission when you save or resubmit.
-            </p>
-          </div>
-        </div>
-      )}
 
       {draftNotice && (
         <div
@@ -853,6 +1049,72 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
             </div>
           </>
         )}
+
+        {/* Cover Image (Optional) — Available across Opportunities, Resources, and Skills */}
+        <div
+          className={`rounded-2xl border p-5 transition-colors ${
+            highlightedSet.has('imageUrl')
+              ? 'border-2 border-amber-500 dark:border-amber-400 bg-amber-50/30 dark:bg-amber-950/20'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+          }`}
+        >
+          <ImageUploadField
+            key={coverFieldKey}
+            inputId={`cover-image-upload-${contentType}`}
+            label="Cover Image (Optional)"
+            optionalTagText=""
+            helpText={COVER_IMAGE_HELPER_COPY}
+            currentImageUrl={
+              savedCover.imageUrl && getSafeExternalUrl(savedCover.imageUrl)
+                ? savedCover.imageUrl
+                : undefined
+            }
+            hasPendingPrivateImage={Boolean(savedCover.pendingImageKey)}
+            existingFileName={savedCover.imageFileName}
+            isRemoved={coverRemoved}
+            disabled={isBusy}
+            emptyTitle="Add a cover image"
+            chooseLabel="Upload Image"
+            replaceLabel="Replace Image"
+            removeLabel="Remove Image"
+            uploadProgress={coverUploadProgress}
+            uploadError={coverUploadError}
+            uploadSuccess={coverUploadSuccess}
+            onRetry={
+              selectedCoverFile
+                ? () => {
+                    ensureSelectedCoverUploaded().catch(() => {});
+                  }
+                : undefined
+            }
+            onFileSelect={(file, meta) => {
+              setCoverUploadError(null);
+              setCoverUploadSuccess(null);
+              uploadedCoverCacheRef.current = null;
+              if (file) {
+                setSelectedCoverFile(file);
+                setSelectedCoverOriginalName(meta?.originalFileName || file.name);
+                setCoverRemoved(false);
+              } else {
+                setSelectedCoverFile(null);
+                setSelectedCoverOriginalName(null);
+              }
+            }}
+            onRemoveCurrent={() => {
+              setCoverUploadError(null);
+              setCoverUploadSuccess(null);
+              uploadedCoverCacheRef.current = null;
+              setSelectedCoverFile(null);
+              setSelectedCoverOriginalName(null);
+              setCoverRemoved(true);
+            }}
+          />
+          {highlightedSet.has('imageUrl') && (
+            <p className="mt-2 text-xs font-bold text-amber-800 dark:text-amber-200">
+              An administrator asked you to review this cover image.
+            </p>
+          )}
+        </div>
 
         {/* Contributor details */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-5">

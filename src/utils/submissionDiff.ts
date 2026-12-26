@@ -23,7 +23,8 @@ export const EDITABLE_SUBMISSION_FIELDS_BY_TYPE: Record<ContentSubmissionType, S
     { key: 'applicationUrl', label: 'Official Application URL' },
     { key: 'sourceUrl', label: 'Source or Verification URL' },
     { key: 'contactInfo', label: 'Contact Information' },
-    { key: 'additionalInfo', label: 'Additional Information' }
+    { key: 'additionalInfo', label: 'Additional Information' },
+    { key: 'imageUrl', label: 'Cover Image' }
   ],
   resource: [
     { key: 'title', label: 'Title' },
@@ -33,7 +34,8 @@ export const EDITABLE_SUBMISSION_FIELDS_BY_TYPE: Record<ContentSubmissionType, S
     { key: 'subjectOrTopic', label: 'Subject or Topic' },
     { key: 'accessUrl', label: 'Access URL' },
     { key: 'originalSource', label: 'Original Source or Attribution' },
-    { key: 'additionalInfo', label: 'Additional Information' }
+    { key: 'additionalInfo', label: 'Additional Information' },
+    { key: 'imageUrl', label: 'Cover Image' }
   ],
   skill: [
     { key: 'title', label: 'Skill Name' },
@@ -42,7 +44,8 @@ export const EDITABLE_SUBMISSION_FIELDS_BY_TYPE: Record<ContentSubmissionType, S
     { key: 'learningOutcomes', label: 'What Users Can Learn or Achieve' },
     { key: 'learningLevel', label: 'Recommended Learning Level' },
     { key: 'relatedLearningResources', label: 'Related Learning Resources' },
-    { key: 'additionalInfo', label: 'Additional Information' }
+    { key: 'additionalInfo', label: 'Additional Information' },
+    { key: 'imageUrl', label: 'Cover Image' }
   ]
 };
 
@@ -68,7 +71,8 @@ export const ALL_SNAPSHOT_KEYS: Array<keyof ContentSubmissionSnapshot> = [
   'learningLevel',
   'relatedLearningResources',
   'additionalInfo',
-  'imageUrl'
+  'imageUrl',
+  'imageFileName'
 ];
 
 export function getFieldLabel(contentType: ContentSubmissionType, fieldKey: string): string {

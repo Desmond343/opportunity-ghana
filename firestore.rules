@@ -242,6 +242,35 @@ service cloud.firestore {
       return !(field in data) || (data[field] is int && data[field] >= 0 && data[field] <= 100);
     }
 
+    function isValidCoverUrlField(data) {
+      return !('imageUrl' in data) ||
+        (data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+          (data.imageUrl == '' || data.imageUrl.matches('^https://.*')));
+    }
+
+    function isValidOwnedCoverStorageKey(key, uid) {
+      return key is string &&
+        (key == '' || (
+          key.size() <= 500 &&
+          key.split('/').size() == 4 &&
+          key.split('/')[0] == 'content-covers' &&
+          key.split('/')[1] in ['opportunities', 'resources', 'skills'] &&
+          key.split('/')[2] == uid &&
+          key.matches('^content-covers/(opportunities|resources|skills)/[^/]+/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$')
+        ));
+    }
+
+    function isValidOwnedPendingR2Key(key, uid) {
+      return key is string &&
+        (key == '' || (
+          key.size() <= 500 &&
+          key.split('/').size() == 4 &&
+          key.split('/')[0] == 'pending' &&
+          key.split('/')[1] == uid &&
+          key.matches('^pending/[^/]+/[a-zA-Z0-9_-]{1,120}/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$')
+        ));
+    }
+
     function isValidContentSubmissionPayload(data) {
       return data.keys().hasAll([
           'id', 'contentType', 'title', 'category', 'description',
@@ -254,7 +283,7 @@ service cloud.firestore {
           'fundingAmount', 'applicationUrl', 'contactInfo',
           'intendedAudience', 'subjectOrTopic', 'accessUrl', 'originalSource',
           'learningOutcomes', 'learningLevel', 'relatedLearningResources', 'additionalInfo',
-          'imageUrl', 'imageStorageKey', 'pendingImageKey',
+          'imageUrl', 'imageStorageKey', 'imageFileName', 'imageUploadedAt', 'pendingImageKey',
           'manualAcknowledged', 'manualVersion', 'acknowledgedAt',
           'contributorId', 'contributorEmail', 'contributorName',
           'status', 'adminNotes', 'rejectionReason', 'reviewedBy', 'reviewedAt',
@@ -297,8 +326,10 @@ service cloud.firestore {
         (!('learningLevel' in data) || (data.learningLevel in ['beginner', 'intermediate', 'advanced'])) &&
         isOptionalContentString(data, 'relatedLearningResources', 3000) &&
         isOptionalContentString(data, 'additionalInfo', 3000) &&
-        isOptionalContentString(data, 'imageUrl', 1000) &&
+        isValidCoverUrlField(data) &&
         isOptionalContentString(data, 'imageStorageKey', 500) &&
+        isOptionalContentString(data, 'imageFileName', 200) &&
+        isOptionalContentString(data, 'imageUploadedAt', 64) &&
         isOptionalContentString(data, 'pendingImageKey', 500) &&
         isOptionalContentString(data, 'contributorId', 128) &&
         isOptionalContentString(data, 'contributorEmail', 254) &&
@@ -330,9 +361,18 @@ service cloud.firestore {
           'publishedEntityId', 'publishedEntitySlug', 'publishedAt',
           'correctionInstructions', 'correctionRequestedAt', 'correctionRequestedBy',
           'correctionFields', 'correctionRequestCount',
-          'imageStorageKey', 'pendingImageKey',
           'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
         ]) &&
+        (
+          !next.diff(existing).affectedKeys().hasAny(['imageStorageKey']) ||
+          !('imageStorageKey' in next) ||
+          isValidOwnedCoverStorageKey(next.imageStorageKey, request.auth.uid)
+        ) &&
+        (
+          !next.diff(existing).affectedKeys().hasAny(['pendingImageKey']) ||
+          !('pendingImageKey' in next) ||
+          isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid)
+        ) &&
         (!('originalData' in existing) || next.originalData == existing.originalData) &&
         (
           (
@@ -368,7 +408,11 @@ service cloud.firestore {
         isAuthenticated() &&
         ('contributorId' in request.resource.data) &&
         request.resource.data.contributorId is string &&
-        request.resource.data.contributorId == request.auth.uid;
+        request.resource.data.contributorId == request.auth.uid &&
+        (!('imageStorageKey' in request.resource.data) ||
+          isValidOwnedCoverStorageKey(request.resource.data.imageStorageKey, request.auth.uid)) &&
+        (!('pendingImageKey' in request.resource.data) ||
+          isValidOwnedPendingR2Key(request.resource.data.pendingImageKey, request.auth.uid));
       allow read: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
       allow update: if isValidContentSubmissionPayload(request.resource.data) && (
         isAdminOrEditor() ||

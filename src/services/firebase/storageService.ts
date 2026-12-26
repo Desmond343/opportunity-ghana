@@ -1,4 +1,11 @@
-import { getStorage, ref, deleteObject, FirebaseStorage } from 'firebase/storage';
+import {
+  getStorage,
+  ref,
+  uploadBytesResumable,
+  getDownloadURL,
+  deleteObject,
+  FirebaseStorage
+} from 'firebase/storage';
 import { app, isFirebaseConfigured } from './config';
 import {
   CloudflareR2Service,
@@ -7,6 +14,14 @@ import {
   isR2StorageKey,
   validateR2ImageFile
 } from '../cloudflareR2Service';
+import {
+  buildContentCoverStoragePath,
+  formatStorageUploadError,
+  isContentCoverStoragePath,
+  sanitizeImageFileName,
+  validateCoverImageFile,
+  type CoverContentType
+} from '../../utils/coverImageValidation';
 
 export const storage: FirebaseStorage | null = (app && isFirebaseConfigured) ? getStorage(app) : null;
 if (storage) {
@@ -25,14 +40,107 @@ export function validateImageFile(file: File): { valid: boolean; error?: string 
   return validateR2ImageFile(file);
 }
 
+export interface ContentCoverUploadResult {
+  imageUrl: string;
+  imageStorageKey: string;
+  imageFileName: string;
+  imageUploadedAt: string;
+}
+
 /**
- * Storage facade routing all image uploads to the Cloudflare R2 Worker
- * (`VITE_CLOUDFLARE_WORKER_URL`), while keeping legacy deletion cleanup intact
- * for pre-existing assets stored outside R2.
+ * Storage facade routing legacy entity uploads to Cloudflare R2
+ * (`VITE_CLOUDFLARE_WORKER_URL`), and dedicated community content cover image
+ * uploads directly to Firebase Storage (`content-covers/{type}/{userId}/...`).
  */
 export const FirebaseStorageService = {
   getStorageInstance(): FirebaseStorage | null {
     return storage;
+  },
+
+  /**
+   * Uploads an optional content submission cover image directly to Firebase Storage
+   * under `content-covers/{opportunities|resources|skills}/{userId}/{uniqueFile}`.
+   */
+  async uploadContentCoverImage(params: {
+    contentType: CoverContentType;
+    userId: string;
+    file: File;
+    originalFileName?: string;
+    onProgress?: (progressPercent: number) => void;
+  }): Promise<ContentCoverUploadResult> {
+    const { contentType, userId, file, originalFileName, onProgress } = params;
+    if (!storage || !isFirebaseConfigured) {
+      throw new Error('Firebase Storage is not configured. You can still submit without a cover image.');
+    }
+    if (!userId || !userId.trim()) {
+      throw new Error('You must be signed in to upload a cover image.');
+    }
+
+    const validation = await validateCoverImageFile(file);
+    if (!validation.valid || !validation.detectedMime) {
+      throw new Error(validation.error || 'Please choose a valid JPG, PNG, or WEBP image under 5 MB.');
+    }
+
+    const storagePath = buildContentCoverStoragePath(contentType, userId.trim(), validation.detectedMime);
+    const displayFileName = sanitizeImageFileName(originalFileName || file.name) || 'cover-image';
+    const uploadedAt = new Date().toISOString();
+    const storageRef = ref(storage, storagePath);
+
+    try {
+      const uploadTask = uploadBytesResumable(storageRef, file, {
+        contentType: validation.detectedMime,
+        cacheControl: 'public,max-age=31536000',
+        customMetadata: {
+          ownerId: userId.trim(),
+          contentType,
+          originalFileName: displayFileName,
+          uploadedAt
+        }
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            if (onProgress && snapshot.totalBytes > 0) {
+              const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              onProgress(Math.min(100, Math.max(1, pct)));
+            }
+          },
+          (error) => reject(error),
+          () => resolve()
+        );
+      });
+
+      const imageUrl = await getDownloadURL(storageRef);
+      return {
+        imageUrl,
+        imageStorageKey: storagePath,
+        imageFileName: displayFileName,
+        imageUploadedAt: uploadedAt
+      };
+    } catch (err: any) {
+      throw new Error(formatStorageUploadError(err));
+    }
+  },
+
+  /**
+   * Best-effort deletion of a content cover image stored in Firebase Storage.
+   * Ignores missing/non-cover paths so cleanup never breaks an already-saved record.
+   */
+  async deleteContentCoverImage(storagePath?: string | null): Promise<void> {
+    if (!storage || !isFirebaseConfigured || !isContentCoverStoragePath(storagePath)) {
+      return;
+    }
+    try {
+      const fileRef = ref(storage, storagePath!.trim());
+      await deleteObject(fileRef);
+    } catch (err: any) {
+      const code = String(err?.code || '').toLowerCase();
+      if (!code.includes('object-not-found')) {
+        console.warn('[Storage] Cover image cleanup skipped:', code || err?.message || err);
+      }
+    }
   },
 
   async uploadProfilePicture(

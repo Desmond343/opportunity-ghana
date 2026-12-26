@@ -42,6 +42,11 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [heroImgError, setHeroImgError] = useState(false);
+
+  useEffect(() => {
+    setHeroImgError(false);
+  }, [slug, resource?.imageUrl]);
 
   useEffect(() => {
     async function loadResource() {
@@ -239,16 +244,15 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
             className="w-full h-56 sm:h-72 lg:h-80 rounded-3xl overflow-hidden border border-slate-200/90 dark:border-slate-800 shadow-xs relative bg-slate-950"
             style={{ background: media.gradient.cssGradient }}
           >
-            {media.imageUrl ? (
+            {media.imageUrl && !heroImgError ? (
               <div className="relative w-full h-full">
                 <img
                   src={media.imageUrl}
                   alt={resource.title || 'Course Banner'}
+                  loading="lazy"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-[center_25%]"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
+                  onError={() => setHeroImgError(true)}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none" />
               </div>

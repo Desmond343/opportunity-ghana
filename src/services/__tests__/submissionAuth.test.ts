@@ -93,7 +93,7 @@ async function run() {
     const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
     const idx = rules.indexOf('match /content_submissions/{submissionId}');
     assert.ok(idx >= 0, 'Missing content_submissions rule block');
-    const block = rules.slice(idx, idx + 1500);
+    const block = rules.slice(idx, idx + 2500);
 
     // Must NOT allow optional missing contributorId on create
     assert.equal(

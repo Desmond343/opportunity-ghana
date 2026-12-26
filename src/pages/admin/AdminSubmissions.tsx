@@ -54,7 +54,8 @@ import {
   Bell,
   RotateCcw,
   History,
-  GitCompare
+  GitCompare,
+  Image as ImageIcon
 } from 'lucide-react';
 
 interface AdminSubmissionsProps {
@@ -80,6 +81,8 @@ interface UnifiedSubmissionItem {
   applicationUrl?: string;
   imageUrl?: string;
   imageStorageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
   pendingImageKey?: string;
   manualVersion?: string;
   acknowledgedAt?: string;
@@ -123,6 +126,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState<any>({});
   const [reviewTab, setReviewTab] = useState<'latest' | 'compare' | 'original' | 'history'>('latest');
+  const [previewImgError, setPreviewImgError] = useState(false);
 
   // Confirmations
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
@@ -298,6 +302,11 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
           ? cs.intendedAudience || 'All Learners'
           : 'Skill Entry',
       applicationUrl: cs.applicationUrl || cs.accessUrl || cs.primaryUrl,
+      imageUrl: cs.imageUrl,
+      imageStorageKey: cs.imageStorageKey,
+      imageFileName: cs.imageFileName,
+      imageUploadedAt: cs.imageUploadedAt,
+      pendingImageKey: cs.pendingImageKey,
       manualVersion: cs.manualVersion,
       acknowledgedAt: cs.acknowledgedAt,
       publishedEntityId: cs.publishedEntityId,
@@ -370,6 +379,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
   const handleOpenReview = (item: UnifiedSubmissionItem) => {
     setSelectedItem(item);
     setIsEditing(false);
+    setPreviewImgError(false);
     setReviewTab(item.status === 'resubmitted' ? 'compare' : 'latest');
     setShowApproveConfirm(false);
     setShowRejectConfirm(false);
@@ -562,15 +572,33 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         const token = await getIdToken();
         if (!token) throw new Error('Authentication session expired. Please sign in again.');
 
-        if (isEditing) {
-          await updateAdminContentSubmission(token, selectedItem.id, {
-            ...editFormData,
-            adminNotes: adminNotesInput.trim()
+        // Promote private PENDING_MEDIA image -> PUBLIC_MEDIA before publishing community submission
+        const adminUpdates: Record<string, any> = isEditing
+          ? { ...editFormData, adminNotes: adminNotesInput.trim() }
+          : adminNotesInput.trim() !== (selectedItem.adminNotes || '')
+          ? { adminNotes: adminNotesInput.trim() }
+          : {};
+
+        if (selectedItem.pendingImageKey) {
+          const entityType =
+            selectedItem.type === 'resource'
+              ? 'resources'
+              : selectedItem.type === 'skill'
+              ? 'skills'
+              : 'opportunities';
+          const promoted = await CloudflareR2Service.approvePendingImage(selectedItem.id, {
+            pendingKey: selectedItem.pendingImageKey,
+            entityType,
+            token
           });
-        } else if (adminNotesInput.trim() !== (selectedItem.adminNotes || '')) {
-          await updateAdminContentSubmission(token, selectedItem.id, {
-            adminNotes: adminNotesInput.trim()
-          });
+          adminUpdates.imageUrl = promoted.approvedImageUrl;
+          adminUpdates.imageStorageKey = promoted.storageKey;
+          adminUpdates.pendingImageKey = '';
+          adminUpdates.imageUploadedAt = promoted.approvedAt;
+        }
+
+        if (Object.keys(adminUpdates).length > 0) {
+          await updateAdminContentSubmission(token, selectedItem.id, adminUpdates);
         }
 
         const pubRes = await publishAdminContentSubmission(token, selectedItem.id);
@@ -1038,11 +1066,33 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   return (
                     <tr key={`${sub.type}-${sub.id}`} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3.5 px-4 max-w-xs">
-                        <div className="font-bold text-slate-900 truncate" title={sub.title}>
-                          {sub.title}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {sub.providerName} • {sub.location || 'Ghana / Online'}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {sub.imageUrl && getSafeExternalUrl(sub.imageUrl) ? (
+                            <img
+                              src={getSafeExternalUrl(sub.imageUrl)!}
+                              alt=""
+                              loading="lazy"
+                              className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                              }}
+                            />
+                          ) : (
+                            <div
+                              className="w-10 h-10 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center shrink-0 text-slate-300"
+                              title="No cover image uploaded"
+                            >
+                              <ImageIcon className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate" title={sub.title}>
+                              {sub.title}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                              {sub.providerName} • {sub.location || 'Ghana / Online'}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
@@ -1260,26 +1310,75 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                 </div>
               )}
 
-              {/* Media Preview (Photo / Logo) */}
-              {selectedItem.imageUrl && (
-                <div className="relative w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-                  <img
-                    src={selectedItem.imageUrl}
-                    alt={selectedItem.title}
-                    className="w-full h-full object-cover"
-                  />
+              {/* Cover Image Preview / Missing Indicator */}
+              {selectedItem.imageUrl && getSafeExternalUrl(selectedItem.imageUrl) ? (
+                <div className="space-y-2">
+                  <div className="relative w-full aspect-[16/9] sm:h-52 sm:aspect-auto rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                    {previewImgError ? (
+                      <div className="flex flex-col items-center justify-center text-center px-4 py-6 text-slate-500 space-y-1">
+                        <ImageIcon className="w-7 h-7 text-slate-400" />
+                        <p className="text-xs font-semibold text-slate-700">Cover image could not be loaded</p>
+                        <p className="text-[11px] text-slate-500">The stored image URL may be inaccessible or removed.</p>
+                      </div>
+                    ) : (
+                      <img
+                        src={getSafeExternalUrl(selectedItem.imageUrl)!}
+                        alt={selectedItem.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        onError={() => setPreviewImgError(true)}
+                      />
+                    )}
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-xs text-white text-[10px] font-bold uppercase tracking-wider">
+                      Cover Image
+                    </span>
+                  </div>
+                  {(selectedItem.imageFileName || selectedItem.imageUploadedAt) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-1">
+                      <span className="truncate">
+                        {selectedItem.imageFileName ? (
+                          <>File: <strong className="text-slate-700">{selectedItem.imageFileName}</strong></>
+                        ) : (
+                          'Uploaded cover image attached'
+                        )}
+                      </span>
+                      {selectedItem.imageUploadedAt && (
+                        <span>
+                          Uploaded: {new Date(selectedItem.imageUploadedAt).toLocaleString('en-GB')}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-              )}
+              ) : !selectedItem.pendingImageKey ? (
+                <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+                  <ImageIcon className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span>
+                    <strong className="text-slate-700">No cover image uploaded</strong> — this submission uses the default category placeholder on the public website.
+                  </span>
+                </div>
+              ) : null}
 
               {/* Private Pending R2 Image Notice (never exposes a public URL to PENDING_MEDIA) */}
               {selectedItem.pendingImageKey && (
                 <div className="flex items-start gap-2.5 p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-xs text-amber-900">
                   <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 min-w-0">
                     <p className="font-bold">Private Pending Image Attached</p>
                     <p className="text-[11px] text-amber-800 leading-relaxed">
                       This submission includes an image held privately in Cloudflare R2 (pending bucket). It will remain private until approved, at which point it is promoted to public storage automatically.
                     </p>
+                    {(selectedItem.imageFileName || selectedItem.imageUploadedAt) && (
+                      <p className="text-[11px] text-amber-900/80 pt-1">
+                        {selectedItem.imageFileName ? (
+                          <>File: <strong>{selectedItem.imageFileName}</strong></>
+                        ) : null}
+                        {selectedItem.imageFileName && selectedItem.imageUploadedAt ? ' • ' : ''}
+                        {selectedItem.imageUploadedAt
+                          ? `Uploaded: ${new Date(selectedItem.imageUploadedAt).toLocaleString('en-GB')}`
+                          : ''}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
@@ -1689,10 +1788,28 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                                     )}
                                   </td>
                                   <td className="py-2.5 px-3 align-top text-slate-600 whitespace-pre-line break-words">
-                                    {prevVal || <span className="italic text-slate-400">(empty)</span>}
+                                    {meta.key === 'imageUrl' && prevVal && getSafeExternalUrl(prevVal) ? (
+                                      <img
+                                        src={getSafeExternalUrl(prevVal)!}
+                                        alt="Previous cover"
+                                        loading="lazy"
+                                        className="w-28 h-16 rounded-lg object-cover border border-slate-200 bg-slate-100"
+                                      />
+                                    ) : (
+                                      prevVal || <span className="italic text-slate-400">(none)</span>
+                                    )}
                                   </td>
                                   <td className={`py-2.5 px-3 align-top whitespace-pre-line break-words ${isChanged ? 'text-emerald-900 font-semibold' : 'text-slate-700'}`}>
-                                    {nextVal || <span className="italic text-slate-400">(empty)</span>}
+                                    {meta.key === 'imageUrl' && nextVal && getSafeExternalUrl(nextVal) ? (
+                                      <img
+                                        src={getSafeExternalUrl(nextVal)!}
+                                        alt="Updated cover"
+                                        loading="lazy"
+                                        className="w-28 h-16 rounded-lg object-cover border border-emerald-200 bg-slate-100"
+                                      />
+                                    ) : (
+                                      nextVal || <span className="italic text-slate-400">(none)</span>
+                                    )}
                                   </td>
                                 </tr>
                               );
@@ -1722,7 +1839,18 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                           return (
                             <div key={meta.key} className="p-3 grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-3">
                               <span className="font-bold text-slate-700">{meta.label}</span>
-                              <span className="sm:col-span-2 text-slate-700 whitespace-pre-line break-words">{val}</span>
+                              {meta.key === 'imageUrl' && getSafeExternalUrl(val) ? (
+                                <div className="sm:col-span-2">
+                                  <img
+                                    src={getSafeExternalUrl(val)!}
+                                    alt="Original cover"
+                                    loading="lazy"
+                                    className="w-36 h-20 rounded-lg object-cover border border-slate-200 bg-slate-100"
+                                  />
+                                </div>
+                              ) : (
+                                <span className="sm:col-span-2 text-slate-700 whitespace-pre-line break-words">{val}</span>
+                              )}
                             </div>
                           );
                         })}

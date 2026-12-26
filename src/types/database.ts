@@ -393,6 +393,10 @@ export interface Skill {
   lastVerifiedAt?: string;
   imageUrl?: string;
   imageAlt?: string;
+  imagePath?: string;
+  imageStorageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
   status?: SkillStatus;
   views?: number;
   saves?: number;
@@ -709,6 +713,7 @@ export interface ContentSubmissionSnapshot {
   relatedLearningResources?: string;
   additionalInfo?: string;
   imageUrl?: string;
+  imageFileName?: string;
 }
 
 export type ContentSubmissionHistoryEvent =
@@ -763,6 +768,8 @@ export interface ContentSubmission {
   additionalInfo?: string;
   imageUrl?: string;
   imageStorageKey?: string;
+  imageFileName?: string;
+  imageUploadedAt?: string;
   pendingImageKey?: string;
 
   // Manual acknowledgement
