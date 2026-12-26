@@ -304,6 +304,12 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       }
 
       const token = await getAuthToken();
+      if (!token) {
+        setError(
+          'Your Opportunity Ghana account is required to submit content. Sign in or register for free to share opportunities, resources and skills with our community.'
+        );
+        return;
+      }
       const result = await submitContent(payload, token);
 
       if (!result.success || !result.id) {

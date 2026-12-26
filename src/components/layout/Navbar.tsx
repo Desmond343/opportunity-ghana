@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../services/authContext';
+import { buildAuthRedirectPath, savePendingAuthRedirect } from '../../utils/authRedirect';
 import { SavedService } from '../../services/savedService';
 import {
   ShieldCheck,
@@ -110,7 +111,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
           {/* RIGHT: Submit Content, Saved, Theme, Admin (if authorized), Account */}
           <div className="hidden md:flex items-center gap-1.5 shrink-0">
             <button
-              onClick={() => handleNavClick('/submit-content')}
+              onClick={() => {
+                if (!currentUser) {
+                  savePendingAuthRedirect('/submit-content');
+                  handleNavClick(buildAuthRedirectPath('login', '/submit-content'));
+                  return;
+                }
+                handleNavClick('/submit-content');
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 pathname === '/submit-content' || pathname.startsWith('/submit-content/')
                   ? 'bg-[#005530] text-white'
@@ -313,7 +321,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
           </nav>
 
           <button
-            onClick={() => handleNavClick('/submit-content')}
+            onClick={() => {
+              if (!currentUser) {
+                savePendingAuthRedirect('/submit-content');
+                handleNavClick(buildAuthRedirectPath('login', '/submit-content'));
+                return;
+              }
+              handleNavClick('/submit-content');
+            }}
             className="w-full px-3 py-2.5 rounded-lg text-xs font-bold text-white bg-[#006B3F] hover:bg-[#005530] flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />

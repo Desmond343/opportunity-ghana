@@ -360,8 +360,11 @@ service cloud.firestore {
           'originalData', 'previousSubmissionData',
           'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
         ]) &&
-        (!('contributorId' in request.resource.data) || (isAuthenticated() && request.resource.data.contributorId == request.auth.uid));
-      allow read: if isAdminOrEditor() || (isAuthenticated() && resource.data.contributorId == request.auth.uid);
+        isAuthenticated() &&
+        ('contributorId' in request.resource.data) &&
+        request.resource.data.contributorId is string &&
+        request.resource.data.contributorId == request.auth.uid;
+      allow read: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
       allow update: if isValidContentSubmissionPayload(request.resource.data) && (
         isAdminOrEditor() ||
         isOwnerCorrectionUpdateAllowed(resource.data, request.resource.data)

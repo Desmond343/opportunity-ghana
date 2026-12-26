@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireAdminOrEditor, requireAuth, verifyUserToken, type AuthenticatedRequest } from './authMiddleware.ts';
+import { requireAdminOrEditor, requireAuth, type AuthenticatedRequest } from './authMiddleware.ts';
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../src/data/categories.ts';
 import { getSafeExternalUrl } from '../src/utils/urlValidation.ts';
 import {
@@ -569,10 +569,21 @@ function buildCanonicalPublishedEntity(submission: ContentSubmissionRecord, revi
 export function createContentSubmissionsRouter() {
   const router = express.Router();
 
-  // PUBLIC: Submit an Opportunity, Educational Resource, or Skill (always saved as 'pending' after manual acknowledgement)
-  router.post('/content-submissions', async (req, res) => {
+  // AUTHENTICATED USERS ONLY: Submit an Opportunity, Educational Resource, or Skill (always saved as 'pending' after manual acknowledgement)
+  router.post('/content-submissions', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const clientKey = getClientKey(req);
+      const verifiedUser = req.user;
+      const bearerToken = parseBearerToken(req);
+      if (!verifiedUser?.uid || !bearerToken) {
+        return res.status(401).json({
+          success: false,
+          code: 'auth_required',
+          error:
+            'Your Opportunity Ghana account is required to submit content. Sign in or register for free to share opportunities, resources and skills with our community.'
+        });
+      }
+
+      const clientKey = `${verifiedUser.uid}:${getClientKey(req)}`;
       if (!checkRateLimit(clientKey)) {
         return res.status(429).json({
           success: false,
@@ -649,24 +660,16 @@ export function createContentSubmissionsRouter() {
       }
       const contributorName = sanitizeText(body.contributorName, 160);
 
-      // Optional authentication: derive contributorId strictly from verified Firebase token
-      const bearerToken = parseBearerToken(req);
-      let verifiedUserId: string | undefined;
-      let verifiedUserEmail: string | undefined;
-      let usableToken: string | undefined;
-      if (bearerToken) {
-        const verifiedUser = await verifyUserToken(bearerToken);
-        if (verifiedUser) {
-          verifiedUserId = verifiedUser.uid;
-          verifiedUserEmail = verifiedUser.email ? verifiedUser.email.trim().toLowerCase() : undefined;
-          usableToken = bearerToken;
-        }
-      }
+      // Authoritative ownership: derive contributorId strictly from the verified Firebase token UID.
+      // Never trust any userId/contributorId supplied by the client body.
+      const verifiedUserId = verifiedUser.uid;
+      const verifiedUserEmail = verifiedUser.email ? verifiedUser.email.trim().toLowerCase() : undefined;
+      const usableToken = bearerToken;
 
       const now = new Date().toISOString();
       const submissionId = `${getIdPrefix(contentType)}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
-      // Build strictly validated record (ignoring any client-supplied status/review/publish fields)
+      // Build strictly validated record (ignoring any client-supplied status/ownership/review/publish fields)
       const record: ContentSubmissionRecord = {
         id: submissionId,
         contentType,
@@ -677,7 +680,7 @@ export function createContentSubmissionsRouter() {
         manualVersion: SUBMISSION_MANUAL_VERSION,
         acknowledgedAt,
         contributorId: verifiedUserId,
-        contributorEmail: rawContributorEmail || verifiedUserEmail,
+        contributorEmail: verifiedUserEmail || rawContributorEmail || undefined,
         contributorName: contributorName || undefined,
         status: 'pending',
         adminNotes: '',

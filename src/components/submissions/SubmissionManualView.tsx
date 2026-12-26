@@ -10,13 +10,19 @@ import {
   Compass,
   FileCheck2,
   Lightbulb,
-  ShieldCheck
+  Lock,
+  LogIn,
+  ShieldCheck,
+  UserPlus
 } from 'lucide-react';
 import { SUBMISSION_MANUAL_VERSION } from '../../services/contentSubmissionsService';
 
 interface SubmissionManualViewProps {
   onAgreeAndContinue: () => void;
   redirectNotice?: string | null;
+  isAuthenticated?: boolean;
+  onSignIn?: () => void;
+  onCreateAccount?: () => void;
 }
 
 const OPPORTUNITY_EXAMPLES = [
@@ -130,7 +136,10 @@ const ACKNOWLEDGEMENT_TEXT =
 
 export const SubmissionManualView: React.FC<SubmissionManualViewProps> = ({
   onAgreeAndContinue,
-  redirectNotice
+  redirectNotice,
+  isAuthenticated = true,
+  onSignIn,
+  onCreateAccount
 }) => {
   const [agreed, setAgreed] = useState(false);
 
@@ -148,6 +157,39 @@ export const SubmissionManualView: React.FC<SubmissionManualViewProps> = ({
         <p className="mt-3 max-w-3xl text-base leading-relaxed text-slate-600 dark:text-slate-300">
           Please read this short manual carefully before submitting content. It explains what qualifies as an Opportunity, an Educational Resource, or a Skill, and outlines our verification standards.
         </p>
+
+        {!isAuthenticated && (
+          <div className="mt-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/90 dark:bg-emerald-950/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Lock className="h-5 w-5 shrink-0 mt-0.5 text-[#006B3F] dark:text-emerald-400" />
+              <p className="text-sm leading-relaxed text-emerald-950 dark:text-emerald-100">
+                Please sign in or create an Opportunity Ghana account to submit content. Registration is free and gives you access to our content submission features.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onSignIn && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#006B3F] hover:bg-[#005530] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Sign In</span>
+                </button>
+              )}
+              {onCreateAccount && (
+                <button
+                  type="button"
+                  onClick={onCreateAccount}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#006B3F] dark:border-emerald-600 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 px-4 py-2 text-xs font-bold text-[#006B3F] dark:text-emerald-300 transition cursor-pointer"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Create an Account</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {redirectNotice && (
           <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm text-amber-900 dark:text-amber-200">
@@ -425,42 +467,83 @@ export const SubmissionManualView: React.FC<SubmissionManualViewProps> = ({
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">
           Mandatory Acknowledgement
         </h2>
-        <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
-          You must check the box below to unlock the category selection page and submission forms.
-        </p>
 
-        <label className="mt-5 flex items-start gap-3 cursor-pointer rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5 transition hover:border-amber-400">
-          <input
-            type="checkbox"
-            checked={agreed}
-            onChange={(e) => setAgreed(e.target.checked)}
-            className="mt-1 h-5 w-5 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
-          />
-          <span className="text-sm sm:text-base font-medium leading-relaxed text-slate-800 dark:text-slate-100">
-            {ACKNOWLEDGEMENT_TEXT}
-          </span>
-        </label>
+        {!isAuthenticated ? (
+          <div className="mt-4 space-y-4">
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-slate-900 p-5 flex items-start gap-3">
+              <Lock className="h-5 w-5 shrink-0 mt-0.5 text-[#006B3F] dark:text-emerald-400" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  Sign in required to proceed to submission forms
+                </p>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Please sign in or create an Opportunity Ghana account to submit content. Registration is free and gives you access to our content submission features.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              {onSignIn && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] px-6 py-3 text-sm font-bold text-white transition cursor-pointer"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Sign In</span>
+                </button>
+              )}
+              {onCreateAccount && (
+                <button
+                  type="button"
+                  onClick={onCreateAccount}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-6 py-3 text-sm font-bold text-slate-800 dark:text-slate-100 transition cursor-pointer"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Create an Account</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+              You must check the box below to unlock the category selection page and submission forms.
+            </p>
 
-        <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Note: Checking this box confirms that you have read our editorial submission guidelines. It is not a substitute for any legally required consent, licensing permission, or privacy agreement.
-        </p>
+            <label className="mt-5 flex items-start gap-3 cursor-pointer rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5 transition hover:border-amber-400">
+              <input
+                type="checkbox"
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
+                className="mt-1 h-5 w-5 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+              />
+              <span className="text-sm sm:text-base font-medium leading-relaxed text-slate-800 dark:text-slate-100">
+                {ACKNOWLEDGEMENT_TEXT}
+              </span>
+            </label>
 
-        <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {agreed
-              ? 'Acknowledgement ready. Click below to choose what you want to submit.'
-              : 'Please tick the confirmation checkbox above to continue.'}
-          </span>
-          <button
-            type="button"
-            disabled={!agreed}
-            onClick={onAgreeAndContinue}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-500 px-6 py-3.5 text-sm font-bold text-white dark:text-slate-950 transition hover:bg-slate-800 dark:hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <span>I Have Read and Agree – Continue</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
+            <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Note: Checking this box confirms that you have read our editorial submission guidelines. It is not a substitute for any legally required consent, licensing permission, or privacy agreement.
+            </p>
+
+            <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                {agreed
+                  ? 'Acknowledgement ready. Click below to choose what you want to submit.'
+                  : 'Please tick the confirmation checkbox above to continue.'}
+              </span>
+              <button
+                type="button"
+                disabled={!agreed}
+                onClick={onAgreeAndContinue}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-500 px-6 py-3.5 text-sm font-bold text-white dark:text-slate-950 transition hover:bg-slate-800 dark:hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+              >
+                <span>I Have Read and Agree – Continue</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );

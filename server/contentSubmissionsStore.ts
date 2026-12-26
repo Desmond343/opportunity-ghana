@@ -480,8 +480,19 @@ export async function createContentSubmissionInFirestore(
   errorCode?: ContentSubmissionWriteErrorCode;
   httpStatus?: number;
 }> {
+  if (!record.contributorId || typeof record.contributorId !== 'string' || !record.contributorId.trim()) {
+    return {
+      ok: false,
+      driver: 'none',
+      error: 'Authenticated contributor UID is required to create a submission.',
+      errorCode: 'permission_denied',
+      httpStatus: 401
+    };
+  }
+
   const cleanRecord = stripEmptyFields({
     ...record,
+    contributorId: record.contributorId.trim(),
     status: 'pending',
     adminNotes: ''
   });
@@ -529,31 +540,27 @@ export async function createContentSubmissionInFirestore(
     }
   }
 
-  // 2. Firestore REST API using existing Firebase config
-  const { projectId, databaseId, apiKey } = readAppletConfig();
+  // 2. Firestore REST API strictly using verified user Bearer token (no public unauthenticated writes)
+  const { projectId, databaseId } = readAppletConfig();
   const restBase = getFirestoreBaseRestUrl();
   const payload = toFirestoreFields(cleanRecord);
-  const authMode = authToken ? 'firebase-user-token' : 'public-api-key';
+  const authMode = 'firebase-user-token';
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  let url = `${restBase}/${COLLECTION}?documentId=${encodeURIComponent(record.id)}`;
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  } else if (apiKey) {
-    url += `&key=${encodeURIComponent(apiKey)}`;
-  } else {
-    console.warn('[ContentSubmissionsStore] Missing Firebase API key/config for REST write.', {
-      projectId,
-      databaseId,
-      collection: COLLECTION
-    });
+  if (!authToken) {
     return {
       ok: false,
       driver: 'none',
-      error: 'Firebase configuration unavailable on server.',
-      errorCode: 'config_missing'
+      error: 'Authentication token is required to create a submission.',
+      errorCode: 'permission_denied',
+      httpStatus: 401
     };
   }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${authToken}`
+  };
+  const url = `${restBase}/${COLLECTION}?documentId=${encodeURIComponent(record.id)}`;
 
   try {
     const resp = await fetch(url, {

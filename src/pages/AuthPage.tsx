@@ -14,9 +14,18 @@ import {
   X
 } from 'lucide-react';
 
+import {
+  buildAuthRedirectPath,
+  consumePendingAuthRedirect,
+  isSubmissionRedirectTarget,
+  resolveAuthRedirectTarget,
+  savePendingAuthRedirect
+} from '../utils/authRedirect';
+
 interface AuthPageProps {
   mode: 'login' | 'signup';
   onNavigate: (path: string) => void;
+  queryString?: string;
 }
 
 type ErrorAction = 'forgot-password' | 'switch-to-login' | 'switch-to-signup' | null;
@@ -100,9 +109,11 @@ export function mapAuthError(err: any, isLogin: boolean): AuthErrorFeedback {
   }
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
+export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, queryString }) => {
   const { loginWithPassword, loginWithGoogle, signup } = useAuth();
   const [isLogin, setIsLogin] = useState(mode === 'login');
+  const redirectTarget = resolveAuthRedirectTarget(queryString);
+  const showSubmissionNotice = isSubmissionRedirectTarget(redirectTarget);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -129,9 +140,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
     setLoading(false);
   }, [mode]);
 
+  // Persist validated redirect destination for resilience across mode switches / OAuth / refresh
+  useEffect(() => {
+    if (redirectTarget) {
+      savePendingAuthRedirect(redirectTarget);
+    }
+  }, [redirectTarget]);
+
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
   const passwordsMatch = !isLogin && confirmPassword.length > 0 && password === confirmPassword;
   const passwordsMismatch = !isLogin && confirmPassword.length > 0 && password !== confirmPassword;
+
+  const completeAuthRedirect = () => {
+    const target = consumePendingAuthRedirect() || redirectTarget || '/';
+    onNavigate(target);
+  };
 
   const switchMode = (targetLogin: boolean, syncUrl = true) => {
     setIsLogin(targetLogin);
@@ -141,8 +164,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
     setPassword('');
     setConfirmPassword('');
     if (syncUrl) {
-      const targetPath = targetLogin ? '/login' : '/signup';
-      if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      const targetPath = buildAuthRedirectPath(targetLogin ? 'login' : 'signup', redirectTarget);
+      if (typeof window !== 'undefined' && (window.location.pathname + window.location.search) !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
     }
@@ -219,7 +242,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
           password
         );
       }
-      onNavigate('/');
+      completeAuthRedirect();
     } catch (err: any) {
       const feedback = mapAuthError(err, isLogin);
       if (
@@ -248,7 +271,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
     setUnauthorizedDomain(null);
     try {
       await loginWithGoogle();
-      onNavigate('/');
+      completeAuthRedirect();
     } catch (err: any) {
       const isUnauthorizedDomain =
         err?.code === 'auth/unauthorized-domain' ||
@@ -295,6 +318,42 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate }) => {
             : 'Create your free account to save opportunities and receive personalized alerts.'}
         </p>
       </div>
+
+      {/* Contextual Notice when redirected from Content Submission */}
+      {showSubmissionNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/90 dark:bg-emerald-950/40 p-4 text-xs leading-relaxed text-emerald-950 dark:text-emerald-200 space-y-2"
+        >
+          <p className="font-semibold">
+            Please sign in or create an Opportunity Ghana account to submit content. Registration is free and gives you access to our content submission features.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-0.5">
+            <button
+              type="button"
+              onClick={() => switchMode(true)}
+              className={`text-[11px] font-bold cursor-pointer ${
+                isLogin
+                  ? 'text-[#006B3F] dark:text-emerald-300 underline underline-offset-2'
+                  : 'text-slate-700 dark:text-slate-300 hover:underline'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode(false)}
+              className={`text-[11px] font-bold cursor-pointer ${
+                !isLogin
+                  ? 'text-[#006B3F] dark:text-emerald-300 underline underline-offset-2'
+                  : 'text-slate-700 dark:text-slate-300 hover:underline'
+              }`}
+            >
+              Create an Account
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Card */}
       <div className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-5">

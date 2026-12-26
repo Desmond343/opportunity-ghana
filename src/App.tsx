@@ -280,10 +280,10 @@ export function AppContent() {
     }
 
     if (pathname === '/login') {
-      return <AuthPage key="login" mode="login" onNavigate={navigate} />;
+      return <AuthPage key="login" mode="login" onNavigate={navigate} queryString={queryString} />;
     }
     if (pathname === '/signup') {
-      return <AuthPage key="signup" mode="signup" onNavigate={navigate} />;
+      return <AuthPage key="signup" mode="signup" onNavigate={navigate} queryString={queryString} />;
     }
     if (pathname === '/forgot-password') {
       return <ForgotPasswordPage onNavigate={navigate} queryString={queryString} />;

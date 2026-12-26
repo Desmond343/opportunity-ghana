@@ -8,9 +8,14 @@ import {
   ClipboardCopy,
   Home,
   Lightbulb,
-  PlusCircle
+  Loader2,
+  Lock,
+  LogIn,
+  PlusCircle,
+  UserPlus
 } from 'lucide-react';
 import { useAuth } from '../services/authContext';
+import { buildAuthRedirectPath, savePendingAuthRedirect } from '../utils/authRedirect';
 import { ContentSubmissionType } from '../types/database';
 import {
   ManualAcknowledgement,
@@ -90,7 +95,7 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
   currentPath,
   onNavigate
 }) => {
-  const { currentUser, getIdToken } = useAuth();
+  const { currentUser, getIdToken, authInitialized } = useAuth();
   const [acknowledgement, setAcknowledgement] = useState<ManualAcknowledgement | null>(() =>
     getManualAcknowledgement()
   );
@@ -100,19 +105,25 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
 
   const requestedView = parseRouteView(currentPath);
 
-  // Guard: Prevent bypassing the manual via direct navigation to /select or any form route
+  const redirectToAuth = (mode: 'login' | 'signup', targetOverride?: string) => {
+    const safeTarget = targetOverride || (requestedView === 'manual' ? '/submit-content' : `/submit-content/${requestedView}`);
+    savePendingAuthRedirect(safeTarget);
+    onNavigate(buildAuthRedirectPath(mode, safeTarget));
+  };
+
+  // Guard: Prevent authenticated users from bypassing the manual via direct navigation to /select or any form route
   useEffect(() => {
     const freshAck = getManualAcknowledgement();
     if (freshAck && !acknowledgement) {
       setAcknowledgement(freshAck);
     }
-    if (requestedView !== 'manual' && !freshAck) {
+    if (currentUser && requestedView !== 'manual' && !freshAck) {
       setRedirectNotice(
         'Please read and acknowledge the Opportunity Ghana Content Submission Manual before accessing the submission form.'
       );
       onNavigate('/submit-content');
     }
-  }, [requestedView, acknowledgement, onNavigate]);
+  }, [currentUser, requestedView, acknowledgement, onNavigate]);
 
   // Clear confirmation when user explicitly switches route
   useEffect(() => {
@@ -122,6 +133,10 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
   }, [requestedView]);
 
   const handleAgreeAndContinue = () => {
+    if (!currentUser) {
+      redirectToAuth('login', '/submit-content');
+      return;
+    }
     const ack = saveManualAcknowledgement();
     setAcknowledgement(ack);
     setRedirectNotice(null);
@@ -131,6 +146,10 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
   };
 
   const handleSelectType = (type: ContentSubmissionType) => {
+    if (!currentUser) {
+      redirectToAuth('login', `/submit-content/${type}`);
+      return;
+    }
     if (!getManualAcknowledgement()) {
       setRedirectNotice(
         'Please read and acknowledge the Opportunity Ghana Content Submission Manual before accessing the submission form.'
@@ -166,7 +185,69 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
 
   const activeAck = acknowledgement || getManualAcknowledgement();
   const effectiveView: SubmissionRouteView =
-    requestedView !== 'manual' && !activeAck ? 'manual' : requestedView;
+    requestedView !== 'manual' && currentUser && !activeAck ? 'manual' : requestedView;
+
+  // Show loading spinner while Firebase Auth resolves on direct URL visit/refresh
+  if (!authInitialized && requestedView !== 'manual') {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center px-4">
+        <div className="text-center space-y-3">
+          <Loader2 className="w-8 h-8 animate-spin text-[#006B3F] dark:text-emerald-400 mx-auto" />
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Verifying your Opportunity Ghana account...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Strictly block direct navigation to category selection or any submission form while unauthenticated
+  if (!currentUser && requestedView !== 'manual') {
+    return (
+      <div className="min-h-[70vh] bg-slate-50 dark:bg-slate-950 py-12 px-4 sm:px-6 flex items-center justify-center">
+        <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 sm:p-10 text-center shadow-sm space-y-6">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-[#006B3F] dark:text-emerald-400">
+            <Lock className="h-7 w-7" />
+          </div>
+          <div className="space-y-2.5">
+            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+              Account Required to Submit Content
+            </h1>
+            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              Your Opportunity Ghana account is required to submit content. Sign in or register for free to share opportunities, resources and skills with our community.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => redirectToAuth('login')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] px-6 py-3 text-sm font-bold text-white transition cursor-pointer"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Sign In</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => redirectToAuth('signup')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-6 py-3 text-sm font-bold text-slate-800 dark:text-slate-100 transition cursor-pointer"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Create an Account</span>
+            </button>
+          </div>
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => onNavigate('/submit-content')}
+              className="text-xs font-semibold text-[#006B3F] dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              Read the Content Submission Manual first →
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
@@ -264,6 +345,9 @@ export const SubmitContentPage: React.FC<SubmitContentPageProps> = ({
           <SubmissionManualView
             onAgreeAndContinue={handleAgreeAndContinue}
             redirectNotice={redirectNotice}
+            isAuthenticated={Boolean(currentUser)}
+            onSignIn={() => redirectToAuth('login', '/submit-content')}
+            onCreateAccount={() => redirectToAuth('signup', '/submit-content')}
           />
         ) : effectiveView === 'select' ? (
           <div className="space-y-6">

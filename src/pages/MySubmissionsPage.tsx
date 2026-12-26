@@ -17,6 +17,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { useAuth } from '../services/authContext';
+import { buildAuthRedirectPath, savePendingAuthRedirect } from '../utils/authRedirect';
 import { listMySubmissions } from '../services/contentSubmissionsService';
 import { OpportunitiesService } from '../services/opportunitiesService';
 import { ResourcesService } from '../services/resourcesService';
@@ -207,14 +208,20 @@ export const MySubmissionsPage: React.FC<MySubmissionsPageProps> = ({ onNavigate
           <div className="pt-2 flex items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => onNavigate('/login')}
+              onClick={() => {
+                savePendingAuthRedirect('/my-submissions');
+                onNavigate(buildAuthRedirectPath('login', '/my-submissions'));
+              }}
               className="px-5 py-2.5 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-sm font-bold transition-colors cursor-pointer"
             >
               Sign In
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('/submit-content')}
+              onClick={() => {
+                savePendingAuthRedirect('/submit-content');
+                onNavigate(buildAuthRedirectPath('login', '/submit-content'));
+              }}
               className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               Submit Content

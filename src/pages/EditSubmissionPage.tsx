@@ -8,6 +8,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { useAuth } from '../services/authContext';
+import { buildAuthRedirectPath, savePendingAuthRedirect } from '../utils/authRedirect';
 import {
   SaveDraftPayload,
   getMySubmissionById,
@@ -152,7 +153,11 @@ export const EditSubmissionPage: React.FC<EditSubmissionPageProps> = ({
           </p>
           <button
             type="button"
-            onClick={() => onNavigate('/login')}
+            onClick={() => {
+              const target = `/my-submissions/${encodeURIComponent(submissionId)}/edit`;
+              savePendingAuthRedirect(target);
+              onNavigate(buildAuthRedirectPath('login', target));
+            }}
             className="px-5 py-2.5 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-sm font-bold cursor-pointer"
           >
             Sign In
