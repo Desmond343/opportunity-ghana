@@ -4,6 +4,14 @@ import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '.
 import { getSafeExternalUrl } from '../../utils/urlValidation';
 import { ImageUploadField } from '../common/ImageUploadField';
 import { ResourceUrlGuideModal } from './ResourceUrlGuideModal';
+import { DynamicOpportunityFormSections, OpportunityBaseFieldValues } from './DynamicOpportunityFormSections';
+import {
+  ExtraOpportunityFieldKey,
+  getOpportunityBaseFieldLabel,
+  getOpportunityCategorySchema,
+  parseOpportunityAdditionalInfo,
+  validateOpportunityExtraFields
+} from '../../utils/opportunityCategorySchema';
 import { CloudflareR2Service } from '../../services/cloudflareR2Service';
 import {
   COVER_IMAGE_HELPER_COPY,
@@ -123,16 +131,35 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   const [contributorEmail, setContributorEmail] = useState(initialValues?.contributorEmail || defaultEmail);
   const [websiteHoneypot, setWebsiteHoneypot] = useState('');
 
-  // Opportunity fields
+  // Opportunity fields (hydrated with backward-compatibility for unstructured additionalInfo)
+  const initialParsedOpp =
+    contentType === 'opportunity'
+      ? parseOpportunityAdditionalInfo(initialValues?.additionalInfo)
+      : { extras: {}, notes: '', isStructured: false };
   const [organizationName, setOrganizationName] = useState(initialValues?.organizationName || '');
   const [eligibilityRequirements, setEligibilityRequirements] = useState(initialValues?.eligibilityRequirements || '');
   const [location, setLocation] = useState(initialValues?.location || '');
-  const [deadline, setDeadline] = useState(initialValues?.deadline || '');
+  const [deadline, setDeadline] = useState(
+    initialValues?.deadline && initialValues.deadline.toLowerCase() === 'rolling'
+      ? ''
+      : initialValues?.deadline || ''
+  );
+  const [isDeadlineRolling, setIsDeadlineRolling] = useState(
+    Boolean(initialValues?.deadline && initialValues.deadline.toLowerCase() === 'rolling')
+  );
   const [fundingType, setFundingType] = useState(initialValues?.fundingType || '');
   const [fundingAmount, setFundingAmount] = useState(initialValues?.fundingAmount || '');
   const [applicationUrl, setApplicationUrl] = useState(initialValues?.applicationUrl || '');
   const [sourceUrl, setSourceUrl] = useState(initialValues?.sourceUrl || '');
   const [contactInfo, setContactInfo] = useState(initialValues?.contactInfo || '');
+  const [oppExtraFields, setOppExtraFields] = useState<Partial<Record<ExtraOpportunityFieldKey, string>>>(
+    initialParsedOpp.extras
+  );
+  const [oppNotes, setOppNotes] = useState(
+    contentType === 'opportunity' ? initialParsedOpp.notes : ''
+  );
+  const activeOpportunitySchema =
+    contentType === 'opportunity' ? getOpportunityCategorySchema(category) : null;
 
   // Resource fields
   const [intendedAudience, setIntendedAudience] = useState(initialValues?.intendedAudience || '');
@@ -218,14 +245,26 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     }
 
     if (contentType === 'opportunity') {
-      if (organizationName.trim().length < 2) return 'Please enter the offering organisation or provider.';
-      if (eligibilityRequirements.trim().length < 10) return 'Please enter eligibility requirements (at least 10 characters).';
-      if (location.trim().length < 2) return 'Please specify location or availability.';
+      const schema = getOpportunityCategorySchema(category);
+      if (!schema) return 'Please select a valid opportunity category.';
+      if (organizationName.trim().length < 2) {
+        return `Please enter the ${getOpportunityBaseFieldLabel(category, 'organizationName').toLowerCase()}.`;
+      }
+      if (eligibilityRequirements.trim().length < 10) {
+        return `Please enter ${getOpportunityBaseFieldLabel(category, 'eligibilityRequirements').toLowerCase()} (at least 10 characters).`;
+      }
+      if (location.trim().length < 2) {
+        return `Please specify ${getOpportunityBaseFieldLabel(category, 'location').toLowerCase()}.`;
+      }
       if (!getSafeExternalUrl(applicationUrl)) {
-        return 'Please enter a valid public official application URL starting with https:// or http://.';
+        return `Please enter a valid public ${getOpportunityBaseFieldLabel(category, 'applicationUrl')} starting with https:// or http://.`;
       }
       if (!getSafeExternalUrl(sourceUrl)) {
         return 'Please enter a valid public source or verification URL starting with https:// or http://.';
+      }
+      const extraCheck = validateOpportunityExtraFields(category, oppExtraFields, oppNotes);
+      if (!extraCheck.ok) {
+        return extraCheck.error;
       }
     } else if (contentType === 'resource') {
       if (!getSafeExternalUrl(accessUrl)) {
@@ -339,16 +378,17 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
     }
 
     if (contentType === 'opportunity') {
+      const serializedExtra = validateOpportunityExtraFields(category, oppExtraFields, oppNotes);
       payload.organizationName = organizationName.trim();
       payload.eligibilityRequirements = eligibilityRequirements.trim();
       payload.location = location.trim();
-      payload.deadline = deadline.trim() || '';
+      payload.deadline = isDeadlineRolling ? 'Rolling' : deadline.trim() || '';
       payload.fundingType = fundingType.trim() || '';
       payload.fundingAmount = fundingAmount.trim() || '';
       payload.applicationUrl = applicationUrl.trim();
       payload.sourceUrl = sourceUrl.trim();
       payload.contactInfo = contactInfo.trim() || '';
-      payload.additionalInfo = additionalInfo.trim() || '';
+      payload.additionalInfo = serializedExtra.ok ? serializedExtra.serialized : oppNotes.trim();
     } else if (contentType === 'resource') {
       payload.intendedAudience = intendedAudience.trim() || '';
       payload.subjectOrTopic = subjectOrTopic.trim() || '';
@@ -513,15 +553,21 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       }
 
       if (contentType === 'opportunity') {
+        const serializedExtra = validateOpportunityExtraFields(category, oppExtraFields, oppNotes);
+        if (!serializedExtra.ok) {
+          setError(serializedExtra.error);
+          return;
+        }
         payload.organizationName = organizationName.trim();
         payload.eligibilityRequirements = eligibilityRequirements.trim();
         payload.location = location.trim();
-        payload.deadline = deadline.trim() || undefined;
+        payload.deadline = isDeadlineRolling ? 'Rolling' : deadline.trim() || undefined;
         payload.fundingType = fundingType.trim() || undefined;
         payload.fundingAmount = fundingAmount.trim() || undefined;
         payload.applicationUrl = applicationUrl.trim();
         payload.sourceUrl = sourceUrl.trim();
         payload.contactInfo = contactInfo.trim() || undefined;
+        payload.additionalInfo = serializedExtra.serialized || undefined;
       } else if (contentType === 'resource') {
         payload.intendedAudience = intendedAudience.trim() || undefined;
         payload.subjectOrTopic = subjectOrTopic.trim() || undefined;
@@ -621,252 +667,164 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
           />
         </div>
 
-        {/* Title / Skill Name + Category */}
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="sub-title" className={LABEL_CLASS}>
-              {contentType === 'skill' ? 'Skill Name' : 'Title'} <span className="text-rose-600">*</span>
-              {renderAttentionBadge('title')}
-            </label>
-            <input
-              id="sub-title"
-              type="text"
-              required
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                contentType === 'opportunity'
-                  ? 'e.g. Ghana National Scholarship 2027'
-                  : contentType === 'resource'
-                  ? 'e.g. Complete WASSCE Mathematics Study Guide'
-                  : 'e.g. Python Programming'
-              }
-              className={getInputClass('title')}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="sub-category" className={LABEL_CLASS}>
-              {contentType === 'opportunity'
-                ? 'Opportunity Category'
-                : contentType === 'resource'
-                ? 'Resource Category'
-                : 'Skill Category'}{' '}
-              <span className="text-rose-600">*</span>
-              {renderAttentionBadge('category')}
-            </label>
-            <select
-              id="sub-category"
-              required
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className={getInputClass('category')}
-            >
-              <option value="">Select a category...</option>
-              {contentType === 'opportunity' &&
-                OPPORTUNITY_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              {contentType === 'resource' &&
-                RESOURCE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              {contentType === 'skill' &&
-                SKILL_CATEGORY_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Opportunity-specific fields */}
-        {contentType === 'opportunity' && (
+        {/* Opportunity category-first flow OR shared Resource/Skill header row */}
+        {contentType === 'opportunity' ? (
           <>
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-5 sm:p-6 space-y-4">
               <div>
-                <label htmlFor="sub-org" className={LABEL_CLASS}>
-                  Organisation or Provider <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('organizationName')}
+                <label htmlFor="sub-category" className={LABEL_CLASS}>
+                  Opportunity Category <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('category')}
                 </label>
-                <input
-                  id="sub-org"
-                  type="text"
-                  required
-                  maxLength={200}
-                  value={organizationName}
-                  onChange={(e) => setOrganizationName(e.target.value)}
-                  placeholder="e.g. Ministry of Education, Mastercard Foundation"
-                  className={getInputClass('organizationName')}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="sub-location" className={LABEL_CLASS}>
-                  Location or Availability <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('location')}
-                </label>
-                <input
-                  id="sub-location"
-                  type="text"
-                  required
-                  maxLength={200}
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="e.g. Accra, Nationwide (Ghana), Remote / Online"
-                  className={getInputClass('location')}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="sub-description" className={LABEL_CLASS}>
-                Description <span className="text-rose-600">*</span>
-                {renderAttentionBadge('description')}
-              </label>
-              <textarea
-                id="sub-description"
-                rows={5}
-                required
-                maxLength={5000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Explain what the opportunity offers, key benefits, programme structure, and important details."
-                className={getInputClass('description')}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="sub-eligibility" className={LABEL_CLASS}>
-                Eligibility Requirements <span className="text-rose-600">*</span>
-                {renderAttentionBadge('eligibilityRequirements')}
-              </label>
-              <textarea
-                id="sub-eligibility"
-                rows={4}
-                required
-                maxLength={3000}
-                value={eligibilityRequirements}
-                onChange={(e) => setEligibilityRequirements(e.target.value)}
-                placeholder="List who can apply (nationality, education level, age, experience, or required documents)."
-                className={getInputClass('eligibilityRequirements')}
-              />
-            </div>
-
-            <div className="grid gap-5 sm:grid-cols-3">
-              <div>
-                <label htmlFor="sub-deadline" className={LABEL_CLASS}>
-                  Deadline <span className="text-slate-400 font-normal">(optional)</span>
-                  {renderAttentionBadge('deadline')}
-                </label>
-                <input
-                  id="sub-deadline"
-                  type="text"
-                  maxLength={120}
-                  value={deadline}
-                  onChange={(e) => setDeadline(e.target.value)}
-                  placeholder="e.g. 30 June 2027 or Rolling"
-                  className={getInputClass('deadline')}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="sub-funding-type" className={LABEL_CLASS}>
-                  Funding Type <span className="text-slate-400 font-normal">(optional)</span>
-                  {renderAttentionBadge('fundingType')}
-                </label>
+                <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                  Select a category first so the form displays the exact fields needed for that type of opportunity. Switching category updates the fields immediately while keeping your shared details intact.
+                </p>
                 <select
-                  id="sub-funding-type"
-                  value={fundingType}
-                  onChange={(e) => setFundingType(e.target.value)}
-                  className={getInputClass('fundingType')}
+                  id="sub-category"
+                  required
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setError(null);
+                  }}
+                  className={getInputClass('category')}
                 >
-                  <option value="">Not specified / N/A</option>
-                  <option value="Fully Funded">Fully Funded</option>
-                  <option value="Partially Funded">Partially Funded</option>
-                  <option value="Paid">Paid</option>
-                  <option value="Stipend">Stipend</option>
-                  <option value="Free">Free</option>
-                  <option value="Self-funded">Self-funded</option>
-                  <option value="Unpaid">Unpaid</option>
+                  <option value="">Select an opportunity category...</option>
+                  {OPPORTUNITY_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="sub-funding-amount" className={LABEL_CLASS}>
-                  Funding Amount <span className="text-slate-400 font-normal">(optional)</span>
-                  {renderAttentionBadge('fundingAmount')}
-                </label>
-                <input
-                  id="sub-funding-amount"
-                  type="text"
-                  maxLength={160}
-                  value={fundingAmount}
-                  onChange={(e) => setFundingAmount(e.target.value)}
-                  placeholder="e.g. Full tuition + GHS 1,500 stipend"
-                  className={getInputClass('fundingAmount')}
-                />
-              </div>
+              {activeOpportunitySchema ? (
+                <div>
+                  <label htmlFor="sub-title" className={LABEL_CLASS}>
+                    {getOpportunityBaseFieldLabel(category, 'title')} <span className="text-rose-600">*</span>
+                    {renderAttentionBadge('title')}
+                  </label>
+                  <input
+                    id="sub-title"
+                    type="text"
+                    required
+                    maxLength={200}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={
+                      activeOpportunitySchema.fields.find((f) => f.key === 'title')?.placeholder ||
+                      'e.g. Ghana National Scholarship 2027'
+                    }
+                    className={getInputClass('title')}
+                  />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-4 text-xs text-slate-600 dark:text-slate-300">
+                  Choose any of the {OPPORTUNITY_CATEGORIES.length} official Opportunity Ghana categories above (for example <strong>Scholarships</strong>, <strong>Jobs</strong>, <strong>Internships</strong>, <strong>Grants</strong>, <strong>Fellowships</strong>, <strong>Admissions</strong>, <strong>Training</strong>, <strong>Competitions</strong>, <strong>Government Programmes</strong>, <strong>Graduate Programmes</strong>, <strong>Study Abroad</strong>, or <strong>Entrepreneurship</strong>) to unlock its tailored submission fields.
+                </div>
+              )}
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label htmlFor="sub-app-url" className={LABEL_CLASS}>
-                  Official Application URL <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('applicationUrl')}
-                </label>
-                <input
-                  id="sub-app-url"
-                  type="url"
-                  required
-                  value={applicationUrl}
-                  onChange={(e) => setApplicationUrl(e.target.value)}
-                  placeholder="https://official-organisation.org/apply"
-                  className={getInputClass('applicationUrl')}
-                />
-                <p className={HINT_CLASS}>Direct link to the official application portal or page.</p>
-              </div>
-
-              <div>
-                <label htmlFor="sub-source-url" className={LABEL_CLASS}>
-                  Source or Verification URL <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('sourceUrl')}
-                </label>
-                <input
-                  id="sub-source-url"
-                  type="url"
-                  required
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://official-organisation.org/announcement"
-                  className={getInputClass('sourceUrl')}
-                />
-                <p className={HINT_CLASS}>Official announcement or page confirming the listing is genuine.</p>
-              </div>
+            {activeOpportunitySchema && (
+              <DynamicOpportunityFormSections
+                schema={activeOpportunitySchema}
+                baseValues={{
+                  title,
+                  organizationName,
+                  location,
+                  description,
+                  eligibilityRequirements,
+                  deadline,
+                  fundingType,
+                  fundingAmount,
+                  applicationUrl,
+                  sourceUrl,
+                  contactInfo
+                }}
+                extraValues={oppExtraFields}
+                notes={oppNotes}
+                isDeadlineRolling={isDeadlineRolling}
+                onBaseChange={(key: keyof OpportunityBaseFieldValues, val: string) => {
+                  switch (key) {
+                    case 'title': setTitle(val); break;
+                    case 'organizationName': setOrganizationName(val); break;
+                    case 'location': setLocation(val); break;
+                    case 'description': setDescription(val); break;
+                    case 'eligibilityRequirements': setEligibilityRequirements(val); break;
+                    case 'deadline': setDeadline(val); break;
+                    case 'fundingType': setFundingType(val); break;
+                    case 'fundingAmount': setFundingAmount(val); break;
+                    case 'applicationUrl': setApplicationUrl(val); break;
+                    case 'sourceUrl': setSourceUrl(val); break;
+                    case 'contactInfo': setContactInfo(val); break;
+                  }
+                }}
+                onExtraChange={(key, val) =>
+                  setOppExtraFields((prev) => ({ ...prev, [key]: val }))
+                }
+                onNotesChange={setOppNotes}
+                onRollingToggle={(rolling) => {
+                  setIsDeadlineRolling(rolling);
+                  if (rolling) setDeadline('');
+                }}
+                highlightedSet={highlightedSet}
+                getInputClass={getInputClass}
+                renderAttentionBadge={renderAttentionBadge}
+              />
+            )}
+          </>
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="sub-title" className={LABEL_CLASS}>
+                {contentType === 'skill' ? 'Skill Name' : 'Title'} <span className="text-rose-600">*</span>
+                {renderAttentionBadge('title')}
+              </label>
+              <input
+                id="sub-title"
+                type="text"
+                required
+                maxLength={200}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={
+                  contentType === 'resource'
+                    ? 'e.g. Complete WASSCE Mathematics Study Guide'
+                    : 'e.g. Python Programming'
+                }
+                className={getInputClass('title')}
+              />
             </div>
 
             <div>
-              <label htmlFor="sub-contact" className={LABEL_CLASS}>
-                Contact Information <span className="text-slate-400 font-normal">(optional)</span>
-                {renderAttentionBadge('contactInfo')}
+              <label htmlFor="sub-category" className={LABEL_CLASS}>
+                {contentType === 'resource' ? 'Resource Category' : 'Skill Category'}{' '}
+                <span className="text-rose-600">*</span>
+                {renderAttentionBadge('category')}
               </label>
-              <input
-                id="sub-contact"
-                type="text"
-                maxLength={300}
-                value={contactInfo}
-                onChange={(e) => setContactInfo(e.target.value)}
-                placeholder="e.g. admissions@university.edu.gh or official enquiry desk"
-                className={getInputClass('contactInfo')}
-              />
+              <select
+                id="sub-category"
+                required
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className={getInputClass('category')}
+              >
+                <option value="">Select a category...</option>
+                {contentType === 'resource' &&
+                  RESOURCE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                {contentType === 'skill' &&
+                  SKILL_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+              </select>
             </div>
-          </>
+          </div>
         )}
 
         {/* Resource-specific fields */}

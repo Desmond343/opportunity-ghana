@@ -21,6 +21,14 @@ import { detectDuplicates } from '../../services/duplicateDetection';
 import { useAuth } from '../../services/authContext';
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
 import {
+  ExtraOpportunityFieldKey,
+  getOpportunityBaseFieldLabel,
+  getOpportunityCategorySchema,
+  getOpportunitySubmissionDisplayGroups,
+  parseOpportunityAdditionalInfo,
+  validateOpportunityExtraFields
+} from '../../utils/opportunityCategorySchema';
+import {
   Inbox,
   Compass,
   CheckCircle2,
@@ -416,6 +424,10 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     // Set initial edit data
     if (item.source === 'community' && item.originalContentSub) {
       const cs = item.originalContentSub;
+      const parsedOpp =
+        cs.contentType === 'opportunity'
+          ? parseOpportunityAdditionalInfo(cs.additionalInfo)
+          : { extras: {}, notes: cs.additionalInfo || '', isStructured: false };
       setEditFormData({
         title: cs.title,
         category: cs.category,
@@ -436,7 +448,9 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         learningOutcomes: cs.learningOutcomes || '',
         learningLevel: cs.learningLevel || 'beginner',
         relatedLearningResources: cs.relatedLearningResources || '',
-        additionalInfo: cs.additionalInfo || ''
+        additionalInfo: cs.additionalInfo || '',
+        oppExtras: parsedOpp.extras,
+        oppNotes: parsedOpp.notes
       });
     } else if (item.type === 'opportunity' && item.originalOpp) {
       setEditFormData({
@@ -467,10 +481,23 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     try {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication session expired. Please sign in again.');
-      const res = await updateAdminContentSubmission(token, selectedItem.id, {
-        ...editFormData,
+      const { oppExtras, oppNotes, ...restEdit } = editFormData;
+      const payloadToSave: Record<string, any> = {
+        ...restEdit,
         adminNotes: adminNotesInput.trim()
-      });
+      };
+      if (selectedItem.type === 'opportunity') {
+        const extraCheck = validateOpportunityExtraFields(
+          editFormData.category || selectedItem.category,
+          (oppExtras || {}) as Partial<Record<ExtraOpportunityFieldKey, string>>,
+          oppNotes || ''
+        );
+        if (!extraCheck.ok) {
+          throw new Error(extraCheck.error);
+        }
+        payloadToSave.additionalInfo = extraCheck.serialized;
+      }
+      const res = await updateAdminContentSubmission(token, selectedItem.id, payloadToSave);
       if (res.item) {
         setSelectedItem({
           ...selectedItem,
@@ -574,11 +601,23 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         if (!token) throw new Error('Authentication session expired. Please sign in again.');
 
         // Promote private PENDING_MEDIA image -> PUBLIC_MEDIA before publishing community submission
+        const { oppExtras, oppNotes, ...restEdit } = editFormData;
         const adminUpdates: Record<string, any> = isEditing
-          ? { ...editFormData, adminNotes: adminNotesInput.trim() }
+          ? { ...restEdit, adminNotes: adminNotesInput.trim() }
           : adminNotesInput.trim() !== (selectedItem.adminNotes || '')
           ? { adminNotes: adminNotesInput.trim() }
           : {};
+        if (isEditing && selectedItem.type === 'opportunity') {
+          const extraCheck = validateOpportunityExtraFields(
+            editFormData.category || selectedItem.category,
+            (oppExtras || {}) as Partial<Record<ExtraOpportunityFieldKey, string>>,
+            oppNotes || ''
+          );
+          if (!extraCheck.ok) {
+            throw new Error(extraCheck.error);
+          }
+          adminUpdates.additionalInfo = extraCheck.serialized;
+        }
 
         if (selectedItem.pendingImageKey) {
           const entityType =
@@ -1546,76 +1585,168 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       />
                     </div>
 
-                    {selectedItem.source === 'community' && selectedItem.type === 'opportunity' && (
-                      <>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Organisation / Provider</label>
-                          <input
-                            type="text"
-                            value={editFormData.organizationName || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, organizationName: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Category</label>
-                          <select
-                            value={editFormData.category || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          >
-                            {OPPORTUNITY_CATEGORIES.map((c) => (
-                              <option key={c.id} value={c.name}>{c.name}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Location / Availability</label>
-                          <input
-                            type="text"
-                            value={editFormData.location || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, location: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Deadline</label>
-                          <input
-                            type="text"
-                            value={editFormData.deadline || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, deadline: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Official Application URL</label>
-                          <input
-                            type="url"
-                            value={editFormData.applicationUrl || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Source / Verification URL</label>
-                          <input
-                            type="url"
-                            value={editFormData.sourceUrl || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, sourceUrl: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="sm:col-span-2 space-y-1">
-                          <label className="font-bold text-slate-800">Eligibility Requirements</label>
-                          <textarea
-                            rows={2}
-                            value={editFormData.eligibilityRequirements || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, eligibilityRequirements: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                      </>
-                    )}
+                    {selectedItem.source === 'community' && selectedItem.type === 'opportunity' && (() => {
+                      const editSchema = getOpportunityCategorySchema(editFormData.category || selectedItem.category);
+                      const extraMap = (editFormData.oppExtras || {}) as Partial<Record<ExtraOpportunityFieldKey, string>>;
+                      const updateExtra = (k: ExtraOpportunityFieldKey, v: string) =>
+                        setEditFormData((prev: any) => ({
+                          ...prev,
+                          oppExtras: { ...(prev.oppExtras || {}), [k]: v }
+                        }));
+                      return (
+                        <>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">
+                              {getOpportunityBaseFieldLabel(editFormData.category, 'organizationName')}
+                            </label>
+                            <input
+                              type="text"
+                              value={editFormData.organizationName || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, organizationName: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Category</label>
+                            <select
+                              value={editFormData.category || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            >
+                              {OPPORTUNITY_CATEGORIES.map((c) => (
+                                <option key={c.id} value={c.name}>{c.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">
+                              {getOpportunityBaseFieldLabel(editFormData.category, 'location')}
+                            </label>
+                            <input
+                              type="text"
+                              value={editFormData.location || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, location: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Deadline</label>
+                            <input
+                              type="text"
+                              value={editFormData.deadline || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, deadline: e.target.value })}
+                              placeholder="YYYY-MM-DD or Rolling"
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Funding Type</label>
+                            <input
+                              type="text"
+                              value={editFormData.fundingType || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, fundingType: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Funding Amount</label>
+                            <input
+                              type="text"
+                              value={editFormData.fundingAmount || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, fundingAmount: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">
+                              {getOpportunityBaseFieldLabel(editFormData.category, 'applicationUrl')}
+                            </label>
+                            <input
+                              type="url"
+                              value={editFormData.applicationUrl || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, applicationUrl: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Source / Verification URL</label>
+                            <input
+                              type="url"
+                              value={editFormData.sourceUrl || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, sourceUrl: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">Contact Information</label>
+                            <input
+                              type="text"
+                              value={editFormData.contactInfo || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, contactInfo: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">
+                              {getOpportunityBaseFieldLabel(editFormData.category, 'eligibilityRequirements')}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editFormData.eligibilityRequirements || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, eligibilityRequirements: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          {editSchema && editSchema.fields
+                            .filter((f) => f.storage === 'extra')
+                            .map((f) => {
+                              const k = f.key as ExtraOpportunityFieldKey;
+                              return (
+                                <div key={k} className={f.colSpan === 2 ? 'sm:col-span-2 space-y-1' : 'space-y-1'}>
+                                  <label className="font-bold text-slate-800">{f.label}</label>
+                                  {f.type === 'textarea' ? (
+                                    <textarea
+                                      rows={2}
+                                      value={extraMap[k] || ''}
+                                      onChange={(e) => updateExtra(k, e.target.value)}
+                                      placeholder={f.placeholder}
+                                      className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                                    />
+                                  ) : f.type === 'select' ? (
+                                    <select
+                                      value={extraMap[k] || ''}
+                                      onChange={(e) => updateExtra(k, e.target.value)}
+                                      className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                                    >
+                                      <option value="">Not specified</option>
+                                      {(f.options || []).map((opt) => (
+                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      type={f.type}
+                                      value={extraMap[k] || ''}
+                                      onChange={(e) => updateExtra(k, e.target.value)}
+                                      placeholder={f.placeholder}
+                                      className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">Additional Notes</label>
+                            <textarea
+                              rows={2}
+                              value={editFormData.oppNotes || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, oppNotes: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                        </>
+                      );
+                    })()}
 
                     {selectedItem.source === 'community' && selectedItem.type === 'resource' && (
                       <>
@@ -2096,50 +2227,66 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                   {/* Community Content Submission Details */}
                   {selectedItem.originalContentSub && (
                     <div className="space-y-4 text-xs">
-                      {selectedItem.originalContentSub.contentType === 'opportunity' && (
-                        <>
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Deadline</span>
-                              <span className="font-bold text-slate-800">{selectedItem.originalContentSub.deadline || 'Not specified'}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Funding Type</span>
-                              <span className="font-bold text-[#006B3F]">{selectedItem.originalContentSub.fundingType || 'Not specified'}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Funding Amount</span>
-                              <span className="font-bold text-slate-800">{selectedItem.originalContentSub.fundingAmount || 'N/A'}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Contact</span>
-                              <span className="font-bold text-slate-800 break-words">{selectedItem.originalContentSub.contactInfo || 'Not provided'}</span>
-                            </div>
-                          </div>
-                          {selectedItem.originalContentSub.eligibilityRequirements && (
-                            <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                              <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Eligibility Requirements</span>
-                              <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.eligibilityRequirements}</p>
-                            </div>
-                          )}
-                          {getSafeExternalUrl(selectedItem.originalContentSub.sourceUrl) && (
-                            <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
-                              <div className="truncate pr-3 text-slate-700">
-                                <span className="font-bold mr-1">Verification Source:</span> {selectedItem.originalContentSub.sourceUrl}
-                              </div>
-                              <a
-                                href={getSafeExternalUrl(selectedItem.originalContentSub.sourceUrl)!}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 shrink-0"
+                      {selectedItem.originalContentSub.contentType === 'opportunity' && (() => {
+                        const cs = selectedItem.originalContentSub!;
+                        const groups = getOpportunitySubmissionDisplayGroups(cs);
+                        return (
+                          <div className="space-y-3">
+                            {groups.map((group) => (
+                              <div
+                                key={group.sectionId}
+                                className="space-y-2.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80"
                               >
-                                <span>Visit Source</span>
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            </div>
-                          )}
-                        </>
-                      )}
+                                <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">
+                                  {group.title}
+                                </span>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  {group.rows.map((row) => {
+                                    const isLong =
+                                      row.value.length > 90 ||
+                                      row.value.includes('\n') ||
+                                      row.key === 'eligibilityRequirements' ||
+                                      row.key === 'responsibilities' ||
+                                      row.key === 'supportedActivities' ||
+                                      row.key === 'documentsRequired' ||
+                                      row.key === 'applicationInstructions' ||
+                                      row.key === 'notes';
+                                    return (
+                                      <div
+                                        key={row.key}
+                                        className={isLong ? 'sm:col-span-2' : ''}
+                                      >
+                                        <span className="text-slate-400 block text-[10px] font-semibold uppercase">
+                                          {row.label}
+                                        </span>
+                                        <span className="font-semibold text-slate-800 whitespace-pre-line break-words block mt-0.5">
+                                          {row.value}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                            {getSafeExternalUrl(cs.sourceUrl) && (
+                              <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+                                <div className="truncate pr-3 text-slate-700">
+                                  <span className="font-bold mr-1">Verification Source:</span> {cs.sourceUrl}
+                                </div>
+                                <a
+                                  href={getSafeExternalUrl(cs.sourceUrl)!}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 shrink-0"
+                                >
+                                  <span>Visit Source</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {selectedItem.originalContentSub.contentType === 'resource' && (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
@@ -2185,12 +2332,13 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         </div>
                       )}
 
-                      {selectedItem.originalContentSub.additionalInfo && (
-                        <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                          <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Additional Information</span>
-                          <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.additionalInfo}</p>
-                        </div>
-                      )}
+                      {selectedItem.originalContentSub.contentType !== 'opportunity' &&
+                        selectedItem.originalContentSub.additionalInfo && (
+                          <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                            <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Additional Information</span>
+                            <p className="text-slate-700 leading-relaxed whitespace-pre-line">{selectedItem.originalContentSub.additionalInfo}</p>
+                          </div>
+                        )}
                     </div>
                   )}
 

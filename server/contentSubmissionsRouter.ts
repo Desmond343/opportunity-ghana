@@ -15,6 +15,11 @@ import {
   getAllowedCorrectionFieldKeys
 } from '../src/utils/submissionDiff.ts';
 import {
+  OPPORTUNITY_ADDITIONAL_INFO_MAX_LEN,
+  mapOpportunitySubmissionToCanonicalFields,
+  parseOpportunityAdditionalInfo
+} from '../src/utils/opportunityCategorySchema.ts';
+import {
   SUBMISSION_MANUAL_VERSION,
   CONTENT_SUBMISSION_TYPES,
   CONTENT_SUBMISSION_STATUSES,
@@ -489,7 +494,15 @@ export function buildValidatedContributorUpdates(
       updates.contactInfo = sanitizeText(body.contactInfo !== undefined ? body.contactInfo : existing.contactInfo, 300);
     }
     if (body.additionalInfo !== undefined) {
-      updates.additionalInfo = sanitizeText(body.additionalInfo, 3000, true);
+      const cleanAddInfo = sanitizeText(body.additionalInfo, OPPORTUNITY_ADDITIONAL_INFO_MAX_LEN, true);
+      if (cleanAddInfo) {
+        const parsedExtra = parseOpportunityAdditionalInfo(cleanAddInfo);
+        if (parsedExtra.extras.employerWebsite) {
+          const empCheck = validateSafeUrl(parsedExtra.extras.employerWebsite, 'Employer website URL', false);
+          if (!empCheck.ok) return { ok: false, error: empCheck.error || 'Invalid employer website URL.' };
+        }
+      }
+      updates.additionalInfo = cleanAddInfo;
     }
 
     if (body.applicationUrl !== undefined || strict) {
@@ -619,6 +632,7 @@ export function buildCanonicalPublishedEntity(submission: ContentSubmissionRecor
   if (submission.contentType === 'opportunity') {
     const entityId = `opp-sub-${shortSuffix}-${Date.now().toString(36)}`;
     const slug = `${baseSlug}-${shortSuffix}`;
+    const canonicalFields = mapOpportunitySubmissionToCanonicalFields(submission);
     return {
       collection: 'opportunities',
       entityId,
@@ -631,16 +645,9 @@ export function buildCanonicalPublishedEntity(submission: ContentSubmissionRecor
         summary: submission.description.slice(0, 260),
         description: submission.description,
         overview: submission.description,
-        eligibility: splitLines(submission.eligibilityRequirements),
-        location: submission.location || 'Ghana',
-        regions: submission.location ? [submission.location] : ['All Ghana'],
+        detailedOverview: submission.description,
         deadline: submission.deadline || '',
-        fundingType: submission.fundingType || 'Not specified',
-        fundingDetails: submission.fundingAmount || '',
-        applicationUrl: submission.applicationUrl || submission.primaryUrl || '',
-        officialUrl: submission.applicationUrl || submission.primaryUrl || '',
-        sourceUrl: submission.sourceUrl || submission.applicationUrl || submission.primaryUrl || '',
-        contactInfo: submission.contactInfo || '',
+        ...canonicalFields,
         ...coverFields,
         isUserSubmitted: true,
         submissionId: submission.id,
@@ -928,6 +935,17 @@ export function createContentSubmissionsRouter() {
           return res.status(400).json({ success: false, error: sourceUrlCheck.error });
         }
 
+        const cleanAddInfo = sanitizeText(body.additionalInfo, OPPORTUNITY_ADDITIONAL_INFO_MAX_LEN, true);
+        if (cleanAddInfo) {
+          const parsedExtra = parseOpportunityAdditionalInfo(cleanAddInfo);
+          if (parsedExtra.extras.employerWebsite) {
+            const empCheck = validateSafeUrl(parsedExtra.extras.employerWebsite, 'Employer website URL', false);
+            if (!empCheck.ok) {
+              return res.status(400).json({ success: false, error: empCheck.error });
+            }
+          }
+        }
+
         record.organizationName = organizationName;
         record.eligibilityRequirements = eligibilityRequirements;
         record.location = location;
@@ -938,6 +956,7 @@ export function createContentSubmissionsRouter() {
         record.primaryUrl = appUrlCheck.value;
         record.sourceUrl = sourceUrlCheck.value;
         record.contactInfo = sanitizeText(body.contactInfo, 300) || undefined;
+        record.additionalInfo = cleanAddInfo || undefined;
       } else if (contentType === 'resource') {
         const accessUrlCheck = validateSafeUrl(body.accessUrl, 'Access URL', true);
         if (!accessUrlCheck.ok) {
@@ -1514,6 +1533,13 @@ export function createContentSubmissionsRouter() {
     for (const [field, maxLen, allowNewlines] of optionalTextFields) {
       if (body[field] !== undefined) {
         updates[field] = sanitizeText(body[field], maxLen, allowNewlines);
+      }
+    }
+    if (existing.contentType === 'opportunity' && updates.additionalInfo) {
+      const parsedExtra = parseOpportunityAdditionalInfo(updates.additionalInfo);
+      if (parsedExtra.extras.employerWebsite) {
+        const empCheck = validateSafeUrl(parsedExtra.extras.employerWebsite, 'Employer website URL', false);
+        if (!empCheck.ok) return res.status(400).json({ success: false, error: empCheck.error });
       }
     }
 

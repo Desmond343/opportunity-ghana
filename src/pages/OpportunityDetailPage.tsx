@@ -494,17 +494,30 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
           }
         ]
       : []),
-    {
-      label:
-        categoryKind === 'scholarships'
-          ? 'Funding / Award'
-          : categoryKind === 'grants' || categoryKind === 'competitions'
-          ? 'Funding / Prize'
-          : 'Salary / Stipend',
-      value: compensationSummary || 'Not specified',
-      icon: Coins,
-      accent: Boolean(compensationSummary)
-    },
+    ...(compensationSummary
+      ? [
+          {
+            label:
+              categoryKind === 'scholarships'
+                ? 'Funding / Award'
+                : categoryKind === 'grants' || categoryKind === 'competitions'
+                ? 'Funding / Prize'
+                : 'Salary / Stipend',
+            value: compensationSummary,
+            icon: Coins,
+            accent: true
+          }
+        ]
+      : []),
+    ...(opportunity.duration
+      ? [
+          {
+            label: 'Duration',
+            value: opportunity.duration,
+            icon: CalendarClock
+          }
+        ]
+      : []),
     {
       label: isClosed ? 'Previous Deadline' : 'Application Deadline',
       value: deadlineText,
@@ -1096,7 +1109,7 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
             </h2>
           </div>
 
-          {/* Core Eligibility Criteria Grid */}
+          {/* Core Eligibility Criteria Grid — renders only relevant or populated items */}
           <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="border-t-2 border-[#006B3F] dark:border-emerald-500 pt-3.5 space-y-1">
               <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -1109,17 +1122,16 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
               </dd>
             </div>
 
-            <div className="border-t-2 border-slate-300 dark:border-slate-700 pt-3.5 space-y-1">
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Experience Level
-              </dt>
-              <dd className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
-                {opportunity.experienceLevel ||
-                  (categoryKind === 'internships'
-                    ? 'Students & Recent Graduates'
-                    : 'Not specified')}
-              </dd>
-            </div>
+            {(opportunity.experienceLevel || categoryKind === 'internships') && (
+              <div className="border-t-2 border-slate-300 dark:border-slate-700 pt-3.5 space-y-1">
+                <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Experience Level
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
+                  {opportunity.experienceLevel || 'Students & Recent Graduates'}
+                </dd>
+              </div>
+            )}
 
             <div className="border-t-2 border-slate-300 dark:border-slate-700 pt-3.5 space-y-1">
               <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -1135,16 +1147,16 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
               </dd>
             </div>
 
-            <div className="border-t-2 border-slate-300 dark:border-slate-700 pt-3.5 space-y-1">
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {opportunity.ageRequirement ? 'Age Requirement' : 'Eligible Disciplines'}
-              </dt>
-              <dd className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
-                {opportunity.ageRequirement ||
-                  opportunity.fieldOfStudy ||
-                  'All relevant disciplines'}
-              </dd>
-            </div>
+            {(opportunity.ageRequirement || opportunity.fieldOfStudy) && (
+              <div className="border-t-2 border-slate-300 dark:border-slate-700 pt-3.5 space-y-1">
+                <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {opportunity.ageRequirement ? 'Age Requirement' : 'Eligible Disciplines'}
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
+                  {opportunity.ageRequirement || opportunity.fieldOfStudy}
+                </dd>
+              </div>
+            )}
           </dl>
 
           {/* Requirements Checklist & Skills Split */}
@@ -1397,6 +1409,36 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
                         </dt>
                         <dd className="sm:col-span-7 font-medium text-slate-900 dark:text-slate-100">
                           {opportunity.destinationCountry}
+                        </dd>
+                      </div>
+                    )}
+                    {opportunity.academicYear && (
+                      <div className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-4">
+                        <dt className="sm:col-span-5 font-semibold text-slate-600 dark:text-slate-400">
+                          Academic Year / Intake
+                        </dt>
+                        <dd className="sm:col-span-7 font-medium text-slate-900 dark:text-slate-100">
+                          {opportunity.academicYear}
+                        </dd>
+                      </div>
+                    )}
+                    {opportunity.visaSupport && (
+                      <div className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-4">
+                        <dt className="sm:col-span-5 font-semibold text-slate-600 dark:text-slate-400">
+                          Visa Support
+                        </dt>
+                        <dd className="sm:col-span-7 font-medium text-slate-900 dark:text-slate-100">
+                          {opportunity.visaSupport}
+                        </dd>
+                      </div>
+                    )}
+                    {opportunity.relocationSupport && (
+                      <div className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-4">
+                        <dt className="sm:col-span-5 font-semibold text-slate-600 dark:text-slate-400">
+                          Relocation Support
+                        </dt>
+                        <dd className="sm:col-span-7 font-medium text-slate-900 dark:text-slate-100">
+                          {opportunity.relocationSupport}
                         </dd>
                       </div>
                     )}
