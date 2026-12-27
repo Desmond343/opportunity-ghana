@@ -71,7 +71,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({ skill, onNavigate }) => {
   return (
     <article
       onClick={() => onNavigate(`/skills/${skill.slug}`)}
-      className="floating-glass-tablet specular-rim-highlight group relative rounded-xl md:rounded-2xl cursor-pointer flex flex-col justify-between overflow-hidden transition-all duration-200 h-full"
+      className="floating-glass-tablet specular-rim-highlight group relative rounded-2xl cursor-pointer flex flex-col justify-between overflow-hidden h-full"
     >
       {/* Visual Header Banner */}
       <CardVisualHeader

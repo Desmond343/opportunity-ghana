@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Opportunity } from '../../types/database';
-import { Bookmark, Building, Calendar } from 'lucide-react';
+import { Bookmark, Building, Calendar, MapPin, ArrowRight } from 'lucide-react';
 import { SavedService } from '../../services/savedService';
 import { useAuth } from '../../services/authContext';
 import { resolveOpportunityMedia } from '../../utils/cardBackgrounds';
@@ -68,6 +68,13 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
   const reopening = lifecycle.isClosed ? getReopeningInfo(opportunity) : null;
   const isActuallyFeatured = featured || opportunity.featured;
   const media = resolveOpportunityMedia(opportunity);
+
+  const locationLabel = (() => {
+    if (opportunity.locationType === 'online') return 'Remote / Online';
+    const raw = (opportunity.location || opportunity.region || opportunity.country || '').trim();
+    if (!raw || raw.toLowerCase() === 'all regions') return 'Ghana & Global';
+    return raw;
+  })();
 
   const mobileStatus = (() => {
     if (lifecycle.isClosed) {
@@ -188,7 +195,7 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
           onNavigate(`/opportunities/${opportunity.slug}`);
         }
       }}
-      className={`floating-glass-tablet specular-rim-highlight group relative rounded-xl md:rounded-2xl cursor-pointer flex flex-col justify-between overflow-hidden transition-all duration-200 h-full ${
+      className={`floating-glass-tablet specular-rim-highlight group relative rounded-2xl cursor-pointer flex flex-col justify-between overflow-hidden h-full ${
         isActuallyFeatured ? 'featured-tablet' : ''
       }`}
     >
@@ -250,9 +257,15 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
           </div>
 
           {/* Title */}
-          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[17px] font-semibold md:font-bold text-[#111111] dark:text-slate-50 group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.25] min-[431px]:leading-[1.22] md:leading-snug md:min-h-[46px] font-sans text-left">
+          <h3 className="text-[12.5px] min-[431px]:text-[11.5px] md:text-[16.5px] font-semibold md:font-bold text-[#111111] dark:text-slate-50 group-hover:text-[#006B3F] dark:group-hover:text-emerald-400 transition-colors line-clamp-2 leading-[1.28] min-[431px]:leading-[1.24] md:leading-snug md:min-h-[44px] text-left">
             {opportunity.title}
           </h3>
+
+          {/* Location / Remote line (Desktop) */}
+          <div className="hidden md:flex items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400 min-w-0 pt-0.5">
+            <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+            <span className="truncate">{locationLabel}</span>
+          </div>
         </div>
 
         {/* Mobile Compact Status & Deadline Strip */}
@@ -265,21 +278,25 @@ export const OpportunityCard: React.FC<OpportunityCardProps> = ({
           </span>
         </div>
 
-        {/* Desktop Clean Status & Deadline Footer */}
+        {/* Desktop Clean Status, Deadline & Details Cue Footer */}
         <div className="hidden md:flex pt-2.5 border-t border-slate-100 dark:border-slate-800/80 items-center justify-between gap-2 text-xs min-w-0">
-          <span
-            className={`inline-flex items-center gap-1.5 font-semibold px-2 py-0.5 rounded-md border shrink-0 ${desktopStatus.badgeClass}`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${desktopStatus.dotClass}`} />
-            <span>{desktopStatus.label}</span>
-          </span>
-
-          {desktopStatus.deadlineText && (
-            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium tabular-nums truncate">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-              <span className="truncate">{desktopStatus.deadlineText}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 font-semibold px-2 py-0.5 rounded-md border shrink-0 ${desktopStatus.badgeClass}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${desktopStatus.dotClass}`} />
+              <span>{desktopStatus.label}</span>
             </span>
-          )}
+
+            {desktopStatus.deadlineText && (
+              <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium tabular-nums truncate">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                <span className="truncate">{desktopStatus.deadlineText}</span>
+              </span>
+            )}
+          </div>
+
+          <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-[#006B3F] dark:group-hover:text-[#FCD116] group-hover:translate-x-0.5 transition-all shrink-0" />
         </div>
       </div>
     </article>

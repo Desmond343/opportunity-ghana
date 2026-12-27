@@ -68,9 +68,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B0F17]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
+    <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#0B0F17]/90 backdrop-blur-xl border-b border-slate-200/85 dark:border-slate-800/85 shadow-[0_1px_12px_rgba(15,23,42,0.04)] dark:shadow-[0_1px_18px_rgba(0,0,0,0.35)] transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-12 sm:h-15 gap-3">
+        <div className="flex items-center justify-between h-14 sm:h-16 gap-3">
           {/* LEFT: Compact Brand Mark + Wordmark */}
           <button
             onClick={() => handleNavClick('/')}
@@ -96,13 +96,16 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                 <button
                   key={link.path}
                   onClick={() => handleNavClick(link.path)}
-                  className={`px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`relative px-3.5 py-2 rounded-lg text-sm whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
                     active
-                      ? 'text-[#006B3F] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                      ? 'text-[#006B3F] dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/60 font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 font-medium hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   {link.label}
+                  {active && (
+                    <span className="absolute bottom-1 left-3.5 right-3.5 h-[2px] rounded-full bg-gradient-to-r from-[#006B3F] to-[#FCD116] dark:from-[#10B981] dark:to-[#FCD116]" />
+                  )}
                 </button>
               );
             })}
@@ -119,13 +122,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
                 }
                 handleNavClick('/submit-content');
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 cursor-pointer ${
                 pathname === '/submit-content' || pathname.startsWith('/submit-content/')
                   ? 'bg-[#005530] text-white'
                   : 'bg-[#006B3F] hover:bg-[#005530] text-white'
               }`}
             >
-              <PlusCircle className="w-3.5 h-3.5" />
+              <PlusCircle className="w-3.5 h-3.5 text-[#FCD116]" />
               <span>Submit Content</span>
             </button>
 

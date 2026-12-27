@@ -219,15 +219,15 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
   };
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 md:pt-0 space-y-4 sm:space-y-6">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5 sm:space-y-7">
       <div className="text-center max-w-2xl mx-auto space-y-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#006B3F] dark:text-emerald-400">
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#006B3F] dark:text-[#FCD116]">
           Tailored Journeys
         </span>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight">
+        <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#111111] dark:text-white tracking-tight">
           Opportunities for Your Next Step
         </h2>
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
           Whether you are completing SHS, graduating university, or seeking funding for a Ghanaian enterprise.
         </p>
       </div>
@@ -271,7 +271,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
                 if (didSwipeRef.current) return;
                 onNavigate('/opportunities?category=Scholarships');
               }}
-              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer flex flex-col justify-between min-h-[320px] sm:min-h-[340px] border border-white/10 bg-slate-950 shadow-sm"
+              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer flex flex-col justify-between min-h-[320px] sm:min-h-[350px] border border-slate-200/60 dark:border-emerald-500/20 hover:border-[#FCD116]/60 dark:hover:border-[#FCD116]/50 bg-slate-950 shadow-md hover:shadow-2xl md:hover:-translate-y-1 transition-all duration-300"
             >
               {/* Layer 1: Scholarship Background Image */}
               <img
@@ -320,7 +320,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
                 if (didSwipeRef.current) return;
                 onNavigate('/opportunities?category=Jobs');
               }}
-              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer flex flex-col justify-between min-h-[320px] sm:min-h-[340px] border border-white/10 bg-slate-950 shadow-sm"
+              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer flex flex-col justify-between min-h-[320px] sm:min-h-[350px] border border-slate-200/60 dark:border-emerald-500/20 hover:border-emerald-400/60 dark:hover:border-emerald-400/50 bg-slate-950 shadow-md hover:shadow-2xl md:hover:-translate-y-1 transition-all duration-300"
             >
               {/* Layer 1: Career Background Image */}
               <img
@@ -369,7 +369,7 @@ export const TailoredJourneysCarousel: React.FC<TailoredJourneysCarouselProps> =
                 if (didSwipeRef.current) return;
                 onNavigate('/resources?paid=true');
               }}
-              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#00482B] via-[#006B3F] to-slate-950 p-4.5 sm:p-6 flex flex-col justify-between min-h-[320px] sm:min-h-[340px] text-white cursor-pointer border border-white/10 shadow-sm"
+              className="max-md:w-full max-md:shrink-0 group relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#00482B] via-[#006B3F] to-[#0B0F17] p-5 sm:p-6 flex flex-col justify-between min-h-[320px] sm:min-h-[350px] text-white cursor-pointer border border-emerald-500/30 hover:border-[#FCD116]/60 shadow-md hover:shadow-2xl md:hover:-translate-y-1 transition-all duration-300"
             >
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
