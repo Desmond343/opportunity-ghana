@@ -199,9 +199,20 @@ export function AppContent() {
       const isFree = pathname === '/free-courses' || searchParams.get('free') === 'true';
       const isPaid = searchParams.get('paid') === 'true';
       const type = searchParams.get('type') || 'All';
+      const rawGroup = (searchParams.get('group') || '').toLowerCase();
+      const group: 'all' | 'courses' | 'materials' =
+        rawGroup === 'courses' || rawGroup === 'course'
+          ? 'courses'
+          : rawGroup === 'materials' || rawGroup === 'general' || rawGroup === 'resources'
+          ? 'materials'
+          : pathname === '/courses' || pathname === '/free-courses'
+          ? 'courses'
+          : 'all';
       return (
         <ResourcesPage
+          key={`${group}-${type}-${isFree}-${isPaid}`}
           onNavigate={navigate}
+          initialGroup={group}
           initialFree={isFree}
           initialPaid={isPaid}
           initialType={type}

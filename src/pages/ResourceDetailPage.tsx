@@ -7,6 +7,7 @@ import { Badge } from '../components/common/Badge';
 import { VerificationBadge } from '../components/common/VerificationBadge';
 import { LoadingState, EmptyState } from '../components/common/CommonUI';
 import { resolveResourceMedia } from '../utils/cardBackgrounds';
+import { getResourceTypeMeta } from '../utils/resourceTypeSchema';
 import { EditorialParagraphs } from '../components/common/EditorialArticle';
 import {
   ChevronRight,
@@ -219,6 +220,12 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         ? resource.subtitles.split(',').map(s => s.trim()).filter(Boolean)
         : []);
 
+  const typeMeta = getResourceTypeMeta(resource.resourceType);
+  const isCourse = typeMeta.isCourseLike;
+  const creatorLabel = !isCourse && resource.author
+    ? resource.author
+    : resource.providerName || resource.originalSource || 'Certified Academy';
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Breadcrumbs Navigation */}
@@ -228,11 +235,18 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         </button>
         <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
         <button onClick={() => onNavigate('/resources')} className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer">
-          Courses &amp; Credentials
+          Resources
         </button>
         <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-        <span className="text-slate-800 dark:text-slate-200 font-semibold truncate max-w-[280px]">
-          {resource.title || 'Course Details'}
+        <button
+          onClick={() => onNavigate(isCourse ? '/resources?group=courses' : '/resources?group=materials')}
+          className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+        >
+          {isCourse ? 'Courses' : 'Materials & Guides'}
+        </button>
+        <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+        <span className="text-slate-800 dark:text-slate-200 font-semibold truncate max-w-[260px]">
+          {resource.title || 'Resource Details'}
         </span>
       </nav>
 
@@ -304,8 +318,8 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         <div className="flex flex-col md:flex-row items-start justify-between gap-6">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="indigo" className="capitalize font-semibold">
-                {resource.resourceType ? resource.resourceType.replace(/_/g, ' ') : 'Course'}
+              <Badge variant={isCourse ? 'emerald' : 'indigo'} className="font-semibold">
+                {typeMeta.label}
               </Badge>
               {resource.category && <Badge variant="slate">{resource.category}</Badge>}
               {getCostBadge()}
@@ -317,7 +331,7 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
             </h1>
 
             <div className="editorial-supporting text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-2 mt-1">
-              <span>Offered by</span>
+              <span>{isCourse ? 'Offered by' : 'By'}</span>
               {resource.providerWebsiteUrl ? (
                 <a
                   href={resource.providerWebsiteUrl}
@@ -325,11 +339,11 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
                   rel="noopener noreferrer"
                   className="editorial-link font-medium inline-flex items-center gap-1"
                 >
-                  <span>{resource.providerName || 'Certified Academy'}</span>
+                  <span>{creatorLabel}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               ) : (
-                <span className="font-medium text-slate-800 dark:text-slate-200">{resource.providerName || 'Certified Academy'}</span>
+                <span className="font-medium text-slate-800 dark:text-slate-200">{creatorLabel}</span>
               )}
 
               {resource.format && (
@@ -397,6 +411,8 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
                 <span>
                   {resource.resourceType === 'event'
                     ? 'Register / Event Portal'
+                    : !isCourse
+                    ? `Access ${typeMeta.shortLabel}`
                     : resource.isFree
                     ? 'Enroll / Access Free Course'
                     : 'Enroll / Register Now'}
@@ -413,27 +429,47 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           </div>
         )}
 
-        {/* Course Specifications Grid */}
+        {/* Resource Specifications Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-          {/* Duration */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
-            <p className="text-[10px] uppercase font-bold text-slate-400">Duration</p>
-            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{resource.duration || 'Self-paced'}</p>
-          </div>
-
-          {/* Level */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
-            <p className="text-[10px] uppercase font-bold text-slate-400">Skill Level</p>
-            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{resource.level || 'All Levels'}</p>
-          </div>
-
-          {/* Certificate */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
-            <p className="text-[10px] uppercase font-bold text-slate-400">Certificate</p>
-            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-              {resource.certificateType || (resource.hasCertificate ? 'Official Credential' : 'No Certificate')}
-            </p>
-          </div>
+          {isCourse ? (
+            <>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">Duration</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{resource.duration || 'Self-paced'}</p>
+              </div>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">Skill Level</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{resource.level || 'All Levels'}</p>
+              </div>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">Certificate</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  {resource.certificateType || (resource.hasCertificate ? 'Official Credential' : 'No Certificate')}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">Resource Type</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{typeMeta.label}</p>
+              </div>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">Format</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  {resource.fileFormat || resource.resourceFormat || resource.format || 'Digital Resource'}
+                </p>
+              </div>
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
+                <p className="text-[10px] uppercase font-bold text-slate-400">
+                  {resource.publicationDate ? 'Published' : resource.duration ? 'Duration' : 'Level'}
+                </p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  {resource.publicationDate || resource.duration || resource.level || 'All Levels'}
+                </p>
+              </div>
+            </>
+          )}
 
           {/* Cost & Pricing Model */}
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-transparent dark:border-slate-700/60">
@@ -464,9 +500,9 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
           <section className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 space-y-4 shadow-xs">
             <h2 className="editorial-heading-2 text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-              <span>Course Curriculum Overview</span>
+              <span>{isCourse ? 'Course Curriculum Overview' : 'Overview & Abstract'}</span>
             </h2>
-            <EditorialParagraphs text={resource.description || 'Verified course curriculum from official educational partner.'} />
+            <EditorialParagraphs text={resource.description || 'Verified educational resource from an official partner.'} />
           </section>
 
           {/* Learning Outcomes / What You Will Learn */}
@@ -661,10 +697,12 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
         <div className="space-y-6">
           <div className="bg-white dark:bg-[#141B29] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-6 space-y-4 shadow-xs sticky top-24">
             <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-              Direct Enrollment Portal
+              {isCourse ? 'Direct Enrollment Portal' : 'Direct Resource Access'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Access the official course registration portal or partner learning management system:
+              {isCourse
+                ? 'Access the official course registration portal or partner learning management system:'
+                : 'Open or download this educational resource directly from its verified link:'}
             </p>
 
             {resource.enrollmentUrl && (
@@ -674,7 +712,13 @@ export const ResourceDetailPage: React.FC<ResourceDetailPageProps> = ({ slug, on
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-colors"
               >
-                <span>{resource.isFree ? 'Enroll in Free Course' : 'Go to Enrollment Portal'}</span>
+                <span>
+                  {!isCourse
+                    ? `Open ${typeMeta.shortLabel}`
+                    : resource.isFree
+                    ? 'Enroll in Free Course'
+                    : 'Go to Enrollment Portal'}
+                </span>
                 <ExternalLink className="w-4 h-4" />
               </a>
             )}

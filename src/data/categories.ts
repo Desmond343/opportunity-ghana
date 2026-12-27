@@ -97,14 +97,19 @@ export const RESOURCE_CATEGORIES: string[] = [
   'Professional Development'
 ];
 
-export const RESOURCE_TYPES: Array<{ id: string; label: string }> = [
-  { id: 'course', label: 'Online Course' },
-  { id: 'certification', label: 'Professional Certification' },
-  { id: 'training', label: 'Skills Training' },
-  { id: 'bootcamp', label: 'Intensive Bootcamp' },
-  { id: 'workshop', label: 'Workshop' },
-  { id: 'event', label: 'Event' },
-  { id: 'learning_resource', label: 'Learning Resource' }
+export const RESOURCE_TYPES: Array<{ id: string; label: string; group?: 'courses' | 'materials' }> = [
+  { id: 'course', label: 'Course', group: 'courses' },
+  { id: 'ebook_pdf', label: 'E-book / PDF', group: 'materials' },
+  { id: 'tutorial_video', label: 'Tutorial / Video', group: 'materials' },
+  { id: 'research_report', label: 'Research Paper / Report', group: 'materials' },
+  { id: 'study_guide', label: 'Study Guide / Handbook', group: 'materials' },
+  { id: 'other_material', label: 'Other Educational Material', group: 'materials' },
+  { id: 'certification', label: 'Professional Certification', group: 'courses' },
+  { id: 'training', label: 'Skills Training', group: 'courses' },
+  { id: 'bootcamp', label: 'Intensive Bootcamp', group: 'courses' },
+  { id: 'workshop', label: 'Workshop', group: 'courses' },
+  { id: 'event', label: 'Event', group: 'materials' },
+  { id: 'learning_resource', label: 'Learning Resource', group: 'materials' }
 ];
 
 export const SKILL_CATEGORIES: string[] = [

@@ -20,6 +20,11 @@ import {
   parseOpportunityAdditionalInfo
 } from '../src/utils/opportunityCategorySchema.ts';
 import {
+  RESOURCE_ADDITIONAL_INFO_MAX_LEN,
+  mapResourceSubmissionToCanonicalFields,
+  parseResourceAdditionalInfo
+} from '../src/utils/resourceTypeSchema.ts';
+import {
   SUBMISSION_MANUAL_VERSION,
   CONTENT_SUBMISSION_TYPES,
   CONTENT_SUBMISSION_STATUSES,
@@ -547,7 +552,19 @@ export function buildValidatedContributorUpdates(
       updates.subjectOrTopic = sanitizeText(body.subjectOrTopic !== undefined ? body.subjectOrTopic : existing.subjectOrTopic, 200);
     }
     if (body.additionalInfo !== undefined || strict) {
-      updates.additionalInfo = sanitizeText(body.additionalInfo !== undefined ? body.additionalInfo : existing.additionalInfo, 3000, true);
+      const cleanAddInfo = sanitizeText(
+        body.additionalInfo !== undefined ? body.additionalInfo : existing.additionalInfo,
+        RESOURCE_ADDITIONAL_INFO_MAX_LEN,
+        true
+      );
+      if (cleanAddInfo) {
+        const parsedResExtra = parseResourceAdditionalInfo(cleanAddInfo);
+        if (parsedResExtra.extras.sourceUrl) {
+          const srcCheck = validateSafeUrl(parsedResExtra.extras.sourceUrl, 'Original source URL', false);
+          if (!srcCheck.ok) return { ok: false, error: srcCheck.error || 'Invalid original source URL.' };
+        }
+      }
+      updates.additionalInfo = cleanAddInfo;
     }
 
     if (body.accessUrl !== undefined || strict) {
@@ -668,6 +685,7 @@ export function buildCanonicalPublishedEntity(submission: ContentSubmissionRecor
   if (submission.contentType === 'resource') {
     const entityId = `res-sub-${shortSuffix}-${Date.now().toString(36)}`;
     const slug = `${baseSlug}-${shortSuffix}`;
+    const canonicalFields = mapResourceSubmissionToCanonicalFields(submission);
     return {
       collection: 'resources',
       entityId,
@@ -675,26 +693,9 @@ export function buildCanonicalPublishedEntity(submission: ContentSubmissionRecor
         id: entityId,
         slug,
         title: submission.title,
-        provider: submission.originalSource || 'Community Resource',
-        institution: submission.originalSource || 'Community Resource',
-        resourceType: 'learning_resource',
         category: submission.category,
-        subcategory: submission.subjectOrTopic || '',
         description: submission.description,
-        level: 'All Levels',
-        format: 'Self-paced Online',
-        duration: 'Self-paced',
-        cost: 0,
-        currency: 'GHS',
-        isFree: true,
-        costType: 'free',
-        hasCertificate: false,
-        skills: submission.subjectOrTopic ? [submission.subjectOrTopic] : [],
-        targetAudience: submission.intendedAudience || '',
-        enrollmentUrl: submission.accessUrl || submission.primaryUrl || '',
-        courseUrl: submission.accessUrl || submission.primaryUrl || '',
-        sourceUrl: submission.accessUrl || submission.primaryUrl || '',
-        verificationNotes: submission.additionalInfo || '',
+        ...canonicalFields,
         ...coverFields,
         isUserSubmitted: true,
         submissionId: submission.id,
@@ -970,12 +971,23 @@ export function createContentSubmissionsRouter() {
           });
         }
 
+        const cleanResAddInfo = sanitizeText(body.additionalInfo, RESOURCE_ADDITIONAL_INFO_MAX_LEN, true);
+        if (cleanResAddInfo) {
+          const parsedResExtra = parseResourceAdditionalInfo(cleanResAddInfo);
+          if (parsedResExtra.extras.sourceUrl) {
+            const srcCheck = validateSafeUrl(parsedResExtra.extras.sourceUrl, 'Original source URL', false);
+            if (!srcCheck.ok) {
+              return res.status(400).json({ success: false, error: srcCheck.error });
+            }
+          }
+        }
+
         record.accessUrl = accessUrlCheck.value;
         record.primaryUrl = accessUrlCheck.value;
         record.originalSource = originalSource;
         record.intendedAudience = sanitizeText(body.intendedAudience, 500) || undefined;
         record.subjectOrTopic = sanitizeText(body.subjectOrTopic, 200) || undefined;
-        record.additionalInfo = sanitizeText(body.additionalInfo, 3000, true) || undefined;
+        record.additionalInfo = cleanResAddInfo || undefined;
       } else {
         // Skill
         const learningOutcomes = sanitizeText(body.learningOutcomes, 3000, true);
@@ -1540,6 +1552,13 @@ export function createContentSubmissionsRouter() {
       if (parsedExtra.extras.employerWebsite) {
         const empCheck = validateSafeUrl(parsedExtra.extras.employerWebsite, 'Employer website URL', false);
         if (!empCheck.ok) return res.status(400).json({ success: false, error: empCheck.error });
+      }
+    }
+    if (existing.contentType === 'resource' && updates.additionalInfo) {
+      const parsedResExtra = parseResourceAdditionalInfo(updates.additionalInfo);
+      if (parsedResExtra.extras.sourceUrl) {
+        const srcCheck = validateSafeUrl(parsedResExtra.extras.sourceUrl, 'Original source URL', false);
+        if (!srcCheck.ok) return res.status(400).json({ success: false, error: srcCheck.error });
       }
     }
 

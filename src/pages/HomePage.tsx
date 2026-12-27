@@ -20,6 +20,7 @@ import { ResourceCard } from '../components/cards/ResourceCard';
 import { SkillCard } from '../components/cards/SkillCard';
 import { OpportunitySkeleton } from '../components/common/CommonUI';
 import { GHANA_REGIONS, OPPORTUNITY_CATEGORIES } from '../data/categories';
+import { isCourseLikeResourceType } from '../utils/resourceTypeSchema';
 import { ChristmasLightsBar } from '../components/seasonal/ChristmasLightsBar';
 import { ChristmasGreetingBanner } from '../components/seasonal/ChristmasGreetingBanner';
 import { ChristmasHeroDecor } from '../components/seasonal/ChristmasHeroDecor';
@@ -41,20 +42,33 @@ import {
   Bookmark,
   ExternalLink,
   Share2,
-  Layers
+  Layers,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
 }
 
+const MOBILE_MEDIA_QUERY = '(max-width: 767px)';
+
+function getInitialIsMobile(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
+}
+
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
+  const [isMobile, setIsMobile] = useState<boolean>(getInitialIsMobile);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const mobileExploreAnchorRef = useRef<HTMLDivElement | null>(null);
   const [featuredOpps, setFeaturedOpps] = useState<Opportunity[]>([]);
   const [closingSoon, setClosingSoon] = useState<Opportunity[]>([]);
   const [newlyAdded, setNewlyAdded] = useState<Opportunity[]>([]);
   const [scholarshipFundingOpps, setScholarshipFundingOpps] = useState<Opportunity[]>([]);
   const [jobsInternshipOpps, setJobsInternshipOpps] = useState<Opportunity[]>([]);
   const [freeCourses, setFreeCourses] = useState<Resource[]>([]);
+  const [generalMaterials, setGeneralMaterials] = useState<Resource[]>([]);
   const [featuredSkills, setFeaturedSkills] = useState<Skill[]>([]);
   const [publishedStories, setPublishedStories] = useState<SuccessStory[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -82,6 +96,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  const showExtendedSections = !isMobile || mobileExpanded;
+
+  const handleToggleMobileCollapse = () => {
+    setMobileExpanded(false);
+    requestAnimationFrame(() => {
+      mobileExploreAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
 
   useEffect(() => {
     async function loadData() {
@@ -120,7 +152,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         setJobsInternshipOpps(jobsAndInternships);
 
         setResourceCount(allResources.length);
-        setFreeCourses(allResources.filter((r) => r.isFree).slice(0, 3));
+        const courseItems = allResources.filter((r) => isCourseLikeResourceType(r.resourceType));
+        const freeCourseItems = courseItems.filter((r) => r.isFree);
+        setFreeCourses((freeCourseItems.length > 0 ? freeCourseItems : courseItems).slice(0, 3));
+        setGeneralMaterials(
+          allResources.filter((r) => !isCourseLikeResourceType(r.resourceType)).slice(0, 3)
+        );
 
         setSkillsCount(liveSkills.length);
         const veryHigh = liveSkills.filter((s) => s.demandLevel === 'Very High');
@@ -305,7 +342,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       <div className="w-full">
         <ChristmasLightsBar />
         <ChristmasGreetingBanner />
-        {!loading && tickerItems.length > 0 && (
+        {!loading && !isMobile && tickerItems.length > 0 && (
           <LiveHighlightsTicker opportunities={tickerItems} onNavigate={onNavigate} />
         )}
 
@@ -625,11 +662,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       </RevealOnScroll>
 
       {/* ==================================================
-          4. TAILORED JOURNEYS (Mobile Slideshow + Desktop 3-Column Grid)
+          4. TAILORED JOURNEYS (Desktop & Tablet in original slot;
+             on mobile it reveals cleanly below Explore More when expanded)
          ================================================== */}
-      <RevealOnScroll>
-        <TailoredJourneysCarousel onNavigate={onNavigate} />
-      </RevealOnScroll>
+      {!isMobile && (
+        <RevealOnScroll>
+          <TailoredJourneysCarousel onNavigate={onNavigate} />
+        </RevealOnScroll>
+      )}
 
       {/* ==================================================
           5. FEATURED OPPORTUNITIES
@@ -726,10 +766,88 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </RevealOnScroll>
       )}
 
+      {/* Mobile-only discreet progressive disclosure control (< 768px) */}
+      {isMobile && (
+        <div
+          ref={mobileExploreAnchorRef}
+          className="md:hidden max-w-7xl mx-auto px-4"
+        >
+          <div className="og-brand-card rounded-2xl p-4 sm:p-5 text-center space-y-3 border border-emerald-200/70 dark:border-emerald-500/25">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#006B3F] dark:text-[#FCD116]">
+                More to Discover
+              </span>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {mobileExpanded
+                  ? 'Showing all homepage highlights, stories, resources, and guides.'
+                  : 'Closing soon deadlines, tailored pathways, scholarships, jobs, resources, skills & stories.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('/opportunities?category=Scholarships')}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 cursor-pointer"
+              >
+                Scholarships
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/opportunities?category=Jobs')}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 cursor-pointer"
+              >
+                Jobs
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/resources')}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 cursor-pointer"
+              >
+                Resources
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/skills')}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-[#006B3F] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 cursor-pointer"
+              >
+                Skills
+              </button>
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={mobileExpanded}
+              aria-controls="mobile-extended-sections"
+              onClick={() =>
+                mobileExpanded ? handleToggleMobileCollapse() : setMobileExpanded(true)
+              }
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer min-h-[44px]"
+            >
+              <span>{mobileExpanded ? 'Show Less' : 'Explore More Sections'}</span>
+              {mobileExpanded ? (
+                <ChevronUp className="w-4 h-4 text-[#FCD116]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#FCD116]" />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* On mobile when expanded, reveal Tailored Journeys below Explore More (never duplicated) */}
+      {isMobile && mobileExpanded && (
+        <div id="mobile-extended-sections">
+          <RevealOnScroll>
+            <TailoredJourneysCarousel onNavigate={onNavigate} />
+          </RevealOnScroll>
+        </div>
+      )}
+
       {/* ==================================================
           7. CLOSING SOON (URGENT DEADLINES)
          ================================================== */}
-      {closingSoon.length > 0 && (
+      {showExtendedSections && closingSoon.length > 0 && (
         <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
             <div>
@@ -764,7 +882,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           8. SCHOLARSHIPS & FUNDING SHOWCASE
          ================================================== */}
-      {scholarshipFundingOpps.length > 0 && (
+      {showExtendedSections && scholarshipFundingOpps.length > 0 && (
         <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
             <div>
@@ -799,7 +917,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           9. JOBS & INTERNSHIPS SHOWCASE
          ================================================== */}
-      {jobsInternshipOpps.length > 0 && (
+      {showExtendedSections && jobsInternshipOpps.length > 0 && (
         <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
             <div>
@@ -834,7 +952,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           10. SUCCESS STORIES (Admin-Controlled: ONLY if published stories exist)
          ================================================== */}
-      {publishedStories.length > 0 && (
+      {showExtendedSections && publishedStories.length > 0 && (
         <RevealOnScroll className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200/90 dark:border-slate-800/90 pb-4">
             <div>
@@ -939,36 +1057,116 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       )}
 
       {/* ==================================================
-          11. FEATURED LEARNING RESOURCES
+          11. RESOURCES (Courses & General Educational Materials)
          ================================================== */}
-      {freeCourses.length > 0 && (
-        <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
+      {showExtendedSections && (freeCourses.length > 0 || generalMaterials.length > 0) && (
+        <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
             <div>
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#006B3F] dark:text-emerald-400">
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Continuous Learning</span>
               </span>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-white tracking-tight mt-0.5">
-                Featured Learning Resources
+                Learning Resources
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Free courses, bootcamps, and verified credentials to build high-demand skills.
+                Structured courses and credentials alongside e-books, study guides, tutorials, and research materials.
               </p>
             </div>
-            <button
-              onClick={() => onNavigate('/resources')}
-              className="text-xs sm:text-sm font-bold text-[#006B3F] dark:text-emerald-400 hover:text-[#005530] dark:hover:text-[#FCD116] flex items-center gap-1.5 self-start sm:self-auto cursor-pointer group transition-colors"
-            >
-              <span>View all resources</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                onClick={() => onNavigate('/resources?group=courses')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#006B3F] hover:bg-[#005530] text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                <GraduationCap className="w-3.5 h-3.5 text-[#FCD116]" />
+                <span>Explore Courses</span>
+              </button>
+              <button
+                onClick={() => onNavigate('/resources?group=materials')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#141B29] border border-indigo-200 dark:border-indigo-700/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-xs font-bold cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Explore Resources</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 min-[431px]:grid-cols-3 md:grid-cols-3 gap-2.5 sm:gap-4 md:gap-6">
-            {freeCourses.map((resource) => (
-              <ResourceCard key={resource.id} resource={resource} onNavigate={onNavigate} />
-            ))}
+          {/* Subsection A: Courses & Credentials */}
+          {freeCourses.length > 0 && (
+            <div className="space-y-3 sm:space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <GraduationCap className="w-4 h-4 text-[#006B3F] dark:text-emerald-400" />
+                    <span>Courses &amp; Credentials</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Verified online courses, certifications, and bootcamps for career growth.
+                  </p>
+                </div>
+                <button
+                  onClick={() => onNavigate('/resources?group=courses')}
+                  className="text-xs font-bold text-[#006B3F] dark:text-emerald-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <span>Explore Courses</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 min-[431px]:grid-cols-3 md:grid-cols-3 gap-2.5 sm:gap-4 md:gap-6">
+                {freeCourses.map((resource) => (
+                  <ResourceCard key={resource.id} resource={resource} onNavigate={onNavigate} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Subsection B: General Educational Resources */}
+          <div className="space-y-3 sm:space-y-4 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Guides, E-books &amp; Other Resources</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  E-books, PDFs, study guides, tutorials, educational videos, research papers, and learning materials.
+                </p>
+              </div>
+              <button
+                onClick={() => onNavigate('/resources?group=materials')}
+                className="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <span>Explore Resources</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {generalMaterials.length > 0 ? (
+              <div className="grid grid-cols-2 min-[431px]:grid-cols-3 md:grid-cols-3 gap-2.5 sm:gap-4 md:gap-6">
+                {generalMaterials.map((resource) => (
+                  <ResourceCard key={resource.id} resource={resource} onNavigate={onNavigate} />
+                ))}
+              </div>
+            ) : (
+              <div className="og-brand-card rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Share study guides, e-books, tutorials &amp; research papers
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl">
+                    Help students and professionals across Ghana by submitting verified PDFs, handbooks, video tutorials, or research reports directly under Resources.
+                  </p>
+                </div>
+                <button
+                  onClick={() => onNavigate('/submit-content/resource')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Submit a Resource</span>
+                </button>
+              </div>
+            )}
           </div>
         </RevealOnScroll>
       )}
@@ -976,7 +1174,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           12. HIGH-DEMAND SKILLS & CAREER TRACKS
          ================================================== */}
-      {featuredSkills.length > 0 && (
+      {showExtendedSections && featuredSkills.length > 0 && (
         <RevealOnScroll className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/90 dark:border-slate-800/90 pb-3 sm:pb-4">
             <div>
@@ -1011,6 +1209,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           13. HOW OPPORTUNITY GHANA WORKS
          ================================================== */}
+      {showExtendedSections && (
       <RevealOnScroll className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="text-center max-w-2xl mx-auto space-y-2">
           <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#006B3F] dark:text-[#FCD116]">
@@ -1053,6 +1252,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           })}
         </div>
       </RevealOnScroll>
+      )}
+
+      {/* Mobile-only bottom collapse control after expanded sections */}
+      {isMobile && mobileExpanded && (
+        <div className="md:hidden max-w-7xl mx-auto px-4 -mt-4">
+          <button
+            type="button"
+            onClick={handleToggleMobileCollapse}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white dark:bg-[#141B29] border border-slate-200 dark:border-slate-700 hover:border-[#006B3F] dark:hover:border-emerald-400 text-slate-800 dark:text-slate-100 text-sm font-semibold shadow-2xs transition-colors cursor-pointer min-h-[44px]"
+          >
+            <ChevronUp className="w-4 h-4 text-[#006B3F] dark:text-[#FCD116]" />
+            <span>Show Fewer Sections</span>
+          </button>
+        </div>
+      )}
 
       {/* ==================================================
           14. CONTRIBUTOR & DAILY ALERTS CTA (Desktop & Mobile)

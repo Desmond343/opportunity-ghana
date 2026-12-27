@@ -208,7 +208,12 @@ export type ResourceType =
   | 'bootcamp'
   | 'workshop'
   | 'event'
-  | 'learning_resource';
+  | 'learning_resource'
+  | 'ebook_pdf'
+  | 'tutorial_video'
+  | 'research_report'
+  | 'study_guide'
+  | 'other_material';
 
 export type ResourceCategory =
   | 'Technology'
@@ -315,6 +320,13 @@ export interface Resource {
   paymentNotes?: string;
   accessGhanaNotes?: string;
   
+  // Non-course educational material metadata (optional, backward-compatible)
+  author?: string;
+  publicationDate?: string;
+  fileFormat?: string;
+  resourceFormat?: string;
+  originalSource?: string;
+
   // Verification & Editorial
   sourceUrl?: string;
   status: OpportunityStatus | SubmissionStatus;

@@ -1,10 +1,15 @@
 import React, { useState, useRef } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, HelpCircle, Loader2, Save, Send, X } from 'lucide-react';
-import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
+import { OPPORTUNITY_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
 import { getSafeExternalUrl } from '../../utils/urlValidation';
 import { ImageUploadField } from '../common/ImageUploadField';
 import { ResourceUrlGuideModal } from './ResourceUrlGuideModal';
 import { DynamicOpportunityFormSections, OpportunityBaseFieldValues } from './DynamicOpportunityFormSections';
+import {
+  DynamicResourceFormSections,
+  ResourceBaseFieldValues,
+  getResourceTypeIcon
+} from './DynamicResourceFormSections';
 import {
   ExtraOpportunityFieldKey,
   getOpportunityBaseFieldLabel,
@@ -12,6 +17,15 @@ import {
   parseOpportunityAdditionalInfo,
   validateOpportunityExtraFields
 } from '../../utils/opportunityCategorySchema';
+import {
+  ExtraResourceFieldKey,
+  SUBMISSION_RESOURCE_TYPE_OPTIONS,
+  SubmissionResourceType,
+  getResourceBaseFieldLabel,
+  getResourceTypeSchema,
+  parseResourceAdditionalInfo,
+  validateResourceExtraFields
+} from '../../utils/resourceTypeSchema';
 import { CloudflareR2Service } from '../../services/cloudflareR2Service';
 import {
   COVER_IMAGE_HELPER_COPY,
@@ -75,7 +89,7 @@ const FORM_META: Record<ContentSubmissionType, { heading: string; subtitle: stri
   },
   resource: {
     heading: 'Submit an Educational Resource',
-    subtitle: 'Share a useful study guide, e-book, tutorial, template, video, toolkit, or reference material.',
+    subtitle: 'Share a course, e-book, PDF, tutorial, video, research report, study guide, or other learning material.',
     submitLabel: 'Submit Resource for Review'
   },
   skill: {
@@ -161,7 +175,26 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   const activeOpportunitySchema =
     contentType === 'opportunity' ? getOpportunityCategorySchema(category) : null;
 
-  // Resource fields
+  // Resource fields (hydrated with backward-compatibility for legacy unstructured additionalInfo)
+  const initialParsedRes =
+    contentType === 'resource'
+      ? parseResourceAdditionalInfo(initialValues?.additionalInfo)
+      : { resourceType: 'other_material' as SubmissionResourceType, extras: {}, notes: '', isStructured: false };
+  const [resourceType, setResourceType] = useState<SubmissionResourceType | ''>(
+    contentType === 'resource' && isEditMode
+      ? initialParsedRes.resourceType
+      : contentType === 'resource' && initialParsedRes.isStructured
+      ? initialParsedRes.resourceType
+      : ''
+  );
+  const [resExtraFields, setResExtraFields] = useState<Partial<Record<ExtraResourceFieldKey, string>>>(
+    contentType === 'resource' ? initialParsedRes.extras : {}
+  );
+  const [resNotes, setResNotes] = useState(
+    contentType === 'resource' ? initialParsedRes.notes : ''
+  );
+  const activeResourceSchema =
+    contentType === 'resource' ? getResourceTypeSchema(resourceType || undefined) : null;
   const [intendedAudience, setIntendedAudience] = useState(initialValues?.intendedAudience || '');
   const [subjectOrTopic, setSubjectOrTopic] = useState(initialValues?.subjectOrTopic || '');
   const [accessUrl, setAccessUrl] = useState(initialValues?.accessUrl || '');
@@ -267,10 +300,19 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
         return extraCheck.error;
       }
     } else if (contentType === 'resource') {
-      if (!getSafeExternalUrl(accessUrl)) {
-        return 'Please enter a valid public access URL starting with https:// or http://.';
+      if (!resourceType || !getResourceTypeSchema(resourceType)) {
+        return 'Please select a Resource Type (for example Courses, E-books and PDFs, or Study Guides and Handbooks).';
       }
-      if (originalSource.trim().length < 2) return 'Please provide the original source or attribution.';
+      if (!getSafeExternalUrl(accessUrl)) {
+        return `Please enter a valid public ${getResourceBaseFieldLabel(resourceType, 'accessUrl')} starting with https:// or http://.`;
+      }
+      if (originalSource.trim().length < 2) {
+        return `Please provide the ${getResourceBaseFieldLabel(resourceType, 'originalSource').toLowerCase()}.`;
+      }
+      const resExtraCheck = validateResourceExtraFields(resourceType, resExtraFields, resNotes);
+      if (!resExtraCheck.ok) {
+        return resExtraCheck.error;
+      }
     } else {
       if (learningOutcomes.trim().length < 10) {
         return 'Please describe what users can learn or achieve (at least 10 characters).';
@@ -390,11 +432,16 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
       payload.contactInfo = contactInfo.trim() || '';
       payload.additionalInfo = serializedExtra.ok ? serializedExtra.serialized : oppNotes.trim();
     } else if (contentType === 'resource') {
+      const serializedRes = validateResourceExtraFields(
+        resourceType || 'other_material',
+        resExtraFields,
+        resNotes
+      );
       payload.intendedAudience = intendedAudience.trim() || '';
       payload.subjectOrTopic = subjectOrTopic.trim() || '';
       payload.accessUrl = accessUrl.trim();
       payload.originalSource = originalSource.trim();
-      payload.additionalInfo = additionalInfo.trim() || '';
+      payload.additionalInfo = serializedRes.ok ? serializedRes.serialized : resNotes.trim();
     } else {
       payload.learningOutcomes = learningOutcomes.trim();
       payload.learningLevel = (learningLevel || undefined) as ContentSkillLevel | undefined;
@@ -569,11 +616,20 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
         payload.contactInfo = contactInfo.trim() || undefined;
         payload.additionalInfo = serializedExtra.serialized || undefined;
       } else if (contentType === 'resource') {
+        const serializedRes = validateResourceExtraFields(
+          resourceType || 'other_material',
+          resExtraFields,
+          resNotes
+        );
+        if (!serializedRes.ok) {
+          setError(serializedRes.error);
+          return;
+        }
         payload.intendedAudience = intendedAudience.trim() || undefined;
         payload.subjectOrTopic = subjectOrTopic.trim() || undefined;
         payload.accessUrl = accessUrl.trim();
         payload.originalSource = originalSource.trim();
-        payload.additionalInfo = additionalInfo.trim() || undefined;
+        payload.additionalInfo = serializedRes.serialized || undefined;
       } else {
         payload.learningOutcomes = learningOutcomes.trim();
         payload.learningLevel = learningLevel as ContentSkillLevel;
@@ -773,11 +829,138 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
               />
             )}
           </>
+        ) : contentType === 'resource' ? (
+          <>
+            <div className="rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-5 sm:p-6 space-y-4">
+              <div>
+                <label htmlFor="sub-resource-type" className={LABEL_CLASS}>
+                  Resource Type <span className="text-rose-600">*</span>
+                  {renderAttentionBadge('additionalInfo')}
+                </label>
+                <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                  Choose what kind of educational resource you are sharing. Courses remain part of Resources, and selecting a type displays the exact relevant fields while keeping your shared entries intact.
+                </p>
+
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {SUBMISSION_RESOURCE_TYPE_OPTIONS.map((opt) => {
+                    const Icon = getResourceTypeIcon(opt.value);
+                    const isSelected = resourceType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setResourceType(opt.value);
+                          setError(null);
+                        }}
+                        aria-pressed={isSelected}
+                        className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition cursor-pointer ${
+                          isSelected
+                            ? 'border-[#006B3F] dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 ring-2 ring-[#006B3F]/15 dark:ring-emerald-400/20'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <div
+                          className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                            isSelected
+                              ? 'bg-[#006B3F] text-white dark:bg-emerald-500 dark:text-slate-950'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                            {opt.label}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                            {opt.group === 'courses' ? 'Course, bootcamp or workshop' : opt.shortLabel}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Accessible select kept in sync for keyboard / screen-reader navigation */}
+                <select
+                  id="sub-resource-type"
+                  aria-label="Resource Type"
+                  required
+                  value={resourceType}
+                  onChange={(e) => {
+                    setResourceType(e.target.value as SubmissionResourceType | '');
+                    setError(null);
+                  }}
+                  className="sr-only"
+                >
+                  <option value="">Select a resource type...</option>
+                  {SUBMISSION_RESOURCE_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {!activeResourceSchema && (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-4 text-xs text-slate-600 dark:text-slate-300">
+                  Select one of the 6 resource types above (<strong>Courses</strong>, <strong>E-books and PDFs</strong>, <strong>Tutorials and Educational Videos</strong>, <strong>Research Papers and Reports</strong>, <strong>Study Guides and Handbooks</strong>, or <strong>Other Educational Materials</strong>) to unlock the tailored submission fields.
+                </div>
+              )}
+            </div>
+
+            {activeResourceSchema && (
+              <DynamicResourceFormSections
+                schema={activeResourceSchema}
+                baseValues={{
+                  title,
+                  category,
+                  description,
+                  intendedAudience,
+                  subjectOrTopic,
+                  accessUrl,
+                  originalSource
+                }}
+                extraValues={resExtraFields}
+                notes={resNotes}
+                onBaseChange={(key: keyof ResourceBaseFieldValues, val: string) => {
+                  switch (key) {
+                    case 'title': setTitle(val); break;
+                    case 'category': setCategory(val); break;
+                    case 'description': setDescription(val); break;
+                    case 'intendedAudience': setIntendedAudience(val); break;
+                    case 'subjectOrTopic': setSubjectOrTopic(val); break;
+                    case 'accessUrl': setAccessUrl(val); break;
+                    case 'originalSource': setOriginalSource(val); break;
+                  }
+                }}
+                onExtraChange={(key, val) =>
+                  setResExtraFields((prev) => ({ ...prev, [key]: val }))
+                }
+                onNotesChange={setResNotes}
+                highlightedSet={highlightedSet}
+                getInputClass={getInputClass}
+                renderAttentionBadge={renderAttentionBadge}
+                renderUrlGuideButton={() => (
+                  <button
+                    ref={resourceUrlGuideButtonRef}
+                    type="button"
+                    onClick={() => setShowResourceUrlGuide(true)}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-[#006B3F] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition cursor-pointer"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>How to Get a URL for My Resource</span>
+                  </button>
+                )}
+              />
+            )}
+          </>
         ) : (
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <label htmlFor="sub-title" className={LABEL_CLASS}>
-                {contentType === 'skill' ? 'Skill Name' : 'Title'} <span className="text-rose-600">*</span>
+                Skill Name <span className="text-rose-600">*</span>
                 {renderAttentionBadge('title')}
               </label>
               <input
@@ -787,18 +970,14 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
                 maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={
-                  contentType === 'resource'
-                    ? 'e.g. Complete WASSCE Mathematics Study Guide'
-                    : 'e.g. Python Programming'
-                }
+                placeholder="e.g. Python Programming"
                 className={getInputClass('title')}
               />
             </div>
 
             <div>
               <label htmlFor="sub-category" className={LABEL_CLASS}>
-                {contentType === 'resource' ? 'Resource Category' : 'Skill Category'}{' '}
+                Skill Category{' '}
                 <span className="text-rose-600">*</span>
                 {renderAttentionBadge('category')}
               </label>
@@ -810,138 +989,14 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
                 className={getInputClass('category')}
               >
                 <option value="">Select a category...</option>
-                {contentType === 'resource' &&
-                  RESOURCE_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                {contentType === 'skill' &&
-                  SKILL_CATEGORY_OPTIONS.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
+                {SKILL_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
-        )}
-
-        {/* Resource-specific fields */}
-        {contentType === 'resource' && (
-          <>
-            <div>
-              <label htmlFor="sub-description" className={LABEL_CLASS}>
-                Description <span className="text-rose-600">*</span>
-                {renderAttentionBadge('description')}
-              </label>
-              <textarea
-                id="sub-description"
-                rows={5}
-                required
-                maxLength={5000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Clearly explain the purpose of this resource, what it covers, and how learners can benefit from it."
-                className={getInputClass('description')}
-              />
-            </div>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label htmlFor="sub-audience" className={LABEL_CLASS}>
-                  Intended Audience <span className="text-slate-400 font-normal">(optional)</span>
-                  {renderAttentionBadge('intendedAudience')}
-                </label>
-                <input
-                  id="sub-audience"
-                  type="text"
-                  maxLength={500}
-                  value={intendedAudience}
-                  onChange={(e) => setIntendedAudience(e.target.value)}
-                  placeholder="e.g. SHS students, undergraduates, early-career developers"
-                  className={getInputClass('intendedAudience')}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="sub-topic" className={LABEL_CLASS}>
-                  Subject or Topic <span className="text-slate-400 font-normal">(optional)</span>
-                  {renderAttentionBadge('subjectOrTopic')}
-                </label>
-                <input
-                  id="sub-topic"
-                  type="text"
-                  maxLength={200}
-                  value={subjectOrTopic}
-                  onChange={(e) => setSubjectOrTopic(e.target.value)}
-                  placeholder="e.g. Python, Business Plans, Career Prep"
-                  className={getInputClass('subjectOrTopic')}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label htmlFor="sub-access-url" className={LABEL_CLASS}>
-                  Access URL <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('accessUrl')}
-                </label>
-                <input
-                  id="sub-access-url"
-                  type="url"
-                  required
-                  value={accessUrl}
-                  onChange={(e) => setAccessUrl(e.target.value)}
-                  placeholder="https://example.org/study-guide"
-                  className={getInputClass('accessUrl')}
-                />
-                <p className={HINT_CLASS}>Direct link where visitors can access or download the resource.</p>
-                <button
-                  ref={resourceUrlGuideButtonRef}
-                  type="button"
-                  onClick={() => setShowResourceUrlGuide(true)}
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-[#006B3F] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition cursor-pointer"
-                >
-                  <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>How to Get a URL for My Resource</span>
-                </button>
-              </div>
-
-              <div>
-                <label htmlFor="sub-original-source" className={LABEL_CLASS}>
-                  Original Source or Attribution <span className="text-rose-600">*</span>
-                  {renderAttentionBadge('originalSource')}
-                </label>
-                <input
-                  id="sub-original-source"
-                  type="text"
-                  required
-                  maxLength={300}
-                  value={originalSource}
-                  onChange={(e) => setOriginalSource(e.target.value)}
-                  placeholder="e.g. University of Ghana, Khan Academy, Author Name"
-                  className={getInputClass('originalSource')}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="sub-additional" className={LABEL_CLASS}>
-                Additional Information <span className="text-slate-400 font-normal">(optional)</span>
-                {renderAttentionBadge('additionalInfo')}
-              </label>
-              <textarea
-                id="sub-additional"
-                rows={3}
-                maxLength={3000}
-                value={additionalInfo}
-                onChange={(e) => setAdditionalInfo(e.target.value)}
-                placeholder="Format (PDF, video, web app), free/paid access note, language, or usage tips."
-                className={getInputClass('additionalInfo')}
-              />
-            </div>
-          </>
         )}
 
         {/* Skill-specific fields */}

@@ -29,6 +29,16 @@ import {
   validateOpportunityExtraFields
 } from '../../utils/opportunityCategorySchema';
 import {
+  ExtraResourceFieldKey,
+  RESOURCE_TYPE_SCHEMAS,
+  SUBMISSION_RESOURCE_TYPE_OPTIONS,
+  SubmissionResourceType,
+  getResourceSubmissionDisplayGroups,
+  getResourceTypeMeta,
+  parseResourceAdditionalInfo,
+  validateResourceExtraFields
+} from '../../utils/resourceTypeSchema';
+import {
   Inbox,
   Compass,
   CheckCircle2,
@@ -428,6 +438,10 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         cs.contentType === 'opportunity'
           ? parseOpportunityAdditionalInfo(cs.additionalInfo)
           : { extras: {}, notes: cs.additionalInfo || '', isStructured: false };
+      const parsedRes =
+        cs.contentType === 'resource'
+          ? parseResourceAdditionalInfo(cs.additionalInfo)
+          : { resourceType: 'other_material' as SubmissionResourceType, extras: {}, notes: cs.additionalInfo || '', isStructured: false };
       setEditFormData({
         title: cs.title,
         category: cs.category,
@@ -450,7 +464,10 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         relatedLearningResources: cs.relatedLearningResources || '',
         additionalInfo: cs.additionalInfo || '',
         oppExtras: parsedOpp.extras,
-        oppNotes: parsedOpp.notes
+        oppNotes: parsedOpp.notes,
+        resType: parsedRes.resourceType,
+        resExtras: parsedRes.extras,
+        resNotes: parsedRes.notes
       });
     } else if (item.type === 'opportunity' && item.originalOpp) {
       setEditFormData({
@@ -481,7 +498,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
     try {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication session expired. Please sign in again.');
-      const { oppExtras, oppNotes, ...restEdit } = editFormData;
+      const { oppExtras, oppNotes, resType, resExtras, resNotes, ...restEdit } = editFormData;
       const payloadToSave: Record<string, any> = {
         ...restEdit,
         adminNotes: adminNotesInput.trim()
@@ -496,6 +513,16 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
           throw new Error(extraCheck.error);
         }
         payloadToSave.additionalInfo = extraCheck.serialized;
+      } else if (selectedItem.type === 'resource') {
+        const resCheck = validateResourceExtraFields(
+          resType || 'other_material',
+          (resExtras || {}) as Partial<Record<ExtraResourceFieldKey, string>>,
+          resNotes || ''
+        );
+        if (!resCheck.ok) {
+          throw new Error(resCheck.error);
+        }
+        payloadToSave.additionalInfo = resCheck.serialized;
       }
       const res = await updateAdminContentSubmission(token, selectedItem.id, payloadToSave);
       if (res.item) {
@@ -601,7 +628,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
         if (!token) throw new Error('Authentication session expired. Please sign in again.');
 
         // Promote private PENDING_MEDIA image -> PUBLIC_MEDIA before publishing community submission
-        const { oppExtras, oppNotes, ...restEdit } = editFormData;
+        const { oppExtras, oppNotes, resType, resExtras, resNotes, ...restEdit } = editFormData;
         const adminUpdates: Record<string, any> = isEditing
           ? { ...restEdit, adminNotes: adminNotesInput.trim() }
           : adminNotesInput.trim() !== (selectedItem.adminNotes || '')
@@ -617,6 +644,16 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
             throw new Error(extraCheck.error);
           }
           adminUpdates.additionalInfo = extraCheck.serialized;
+        } else if (isEditing && selectedItem.type === 'resource') {
+          const resCheck = validateResourceExtraFields(
+            resType || 'other_material',
+            (resExtras || {}) as Partial<Record<ExtraResourceFieldKey, string>>,
+            resNotes || ''
+          );
+          if (!resCheck.ok) {
+            throw new Error(resCheck.error);
+          }
+          adminUpdates.additionalInfo = resCheck.serialized;
         }
 
         if (selectedItem.pendingImageKey) {
@@ -1137,23 +1174,48 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       </td>
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                            sub.type === 'opportunity'
-                              ? 'bg-emerald-50 text-[#006B3F] border border-emerald-200'
-                              : sub.type === 'resource'
-                              ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                              : sub.type === 'skill'
-                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                              : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}
-                        >
-                          {sub.type === 'opportunity' && <Compass className="w-3 h-3 text-[#006B3F]" />}
-                          {sub.type === 'resource' && <BookOpen className="w-3 h-3 text-purple-600" />}
-                          {sub.type === 'skill' && <Lightbulb className="w-3 h-3 text-sky-600" />}
-                          {sub.type === 'partner' && <Building className="w-3 h-3 text-slate-500" />}
-                          <span>{sub.type}</span>
-                        </span>
+                        {(() => {
+                          const resTypeBadge =
+                            sub.type === 'resource'
+                              ? sub.source === 'community' && sub.originalContentSub
+                                ? getResourceTypeMeta(parseResourceAdditionalInfo(sub.originalContentSub.additionalInfo).resourceType)
+                                : sub.originalRes
+                                ? getResourceTypeMeta(sub.originalRes.resourceType)
+                                : null
+                              : null;
+                          return (
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                                  sub.type === 'opportunity'
+                                    ? 'bg-emerald-50 text-[#006B3F] border border-emerald-200'
+                                    : sub.type === 'resource'
+                                    ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                    : sub.type === 'skill'
+                                    ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                }`}
+                              >
+                                {sub.type === 'opportunity' && <Compass className="w-3 h-3 text-[#006B3F]" />}
+                                {sub.type === 'resource' && <BookOpen className="w-3 h-3 text-purple-600" />}
+                                {sub.type === 'skill' && <Lightbulb className="w-3 h-3 text-sky-600" />}
+                                {sub.type === 'partner' && <Building className="w-3 h-3 text-slate-500" />}
+                                <span>{sub.type}</span>
+                              </span>
+                              {resTypeBadge && (
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide ${
+                                    resTypeBadge.isCourseLike
+                                      ? 'bg-emerald-50 text-[#006B3F] border border-emerald-200/80'
+                                      : 'bg-indigo-50 text-indigo-700 border border-indigo-200/80'
+                                  }`}
+                                >
+                                  {resTypeBadge.shortLabel}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-3">
@@ -1748,40 +1810,119 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                       );
                     })()}
 
-                    {selectedItem.source === 'community' && selectedItem.type === 'resource' && (
-                      <>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Category</label>
-                          <select
-                            value={editFormData.category || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          >
-                            {RESOURCE_CATEGORIES.map((c) => (
-                              <option key={c} value={c}>{c}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-800">Original Source / Attribution</label>
-                          <input
-                            type="text"
-                            value={editFormData.originalSource || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, originalSource: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                        <div className="sm:col-span-2 space-y-1">
-                          <label className="font-bold text-slate-800">Access URL</label>
-                          <input
-                            type="url"
-                            value={editFormData.accessUrl || ''}
-                            onChange={(e) => setEditFormData({ ...editFormData, accessUrl: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                          />
-                        </div>
-                      </>
-                    )}
+                    {selectedItem.source === 'community' && selectedItem.type === 'resource' && (() => {
+                      const activeResType = (editFormData.resType || 'other_material') as SubmissionResourceType;
+                      const resSchema = RESOURCE_TYPE_SCHEMAS[activeResType];
+                      const resExtras = (editFormData.resExtras || {}) as Partial<Record<ExtraResourceFieldKey, string>>;
+                      const setResExtra = (key: ExtraResourceFieldKey, val: string) =>
+                        setEditFormData({
+                          ...editFormData,
+                          resExtras: { ...resExtras, [key]: val }
+                        });
+                      return (
+                        <>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">Resource Type</label>
+                            <select
+                              value={activeResType}
+                              onChange={(e) => setEditFormData({ ...editFormData, resType: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            >
+                              {SUBMISSION_RESOURCE_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Category / Subject</label>
+                            <select
+                              value={editFormData.category || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            >
+                              {RESOURCE_CATEGORIES.map((c) => (
+                                <option key={c} value={c}>{c}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Author / Provider / Source</label>
+                            <input
+                              type="text"
+                              value={editFormData.originalSource || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, originalSource: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Intended Audience</label>
+                            <input
+                              type="text"
+                              value={editFormData.intendedAudience || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, intendedAudience: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-bold text-slate-800">Subject / Topic</label>
+                            <input
+                              type="text"
+                              value={editFormData.subjectOrTopic || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, subjectOrTopic: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">Access / Enrolment URL</label>
+                            <input
+                              type="url"
+                              value={editFormData.accessUrl || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, accessUrl: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                          {resSchema.fields
+                            .filter((f) => f.storage === 'extra')
+                            .map((f) => {
+                              const k = f.key as ExtraResourceFieldKey;
+                              return (
+                                <div key={k} className={f.colSpan === 2 ? 'sm:col-span-2 space-y-1' : 'space-y-1'}>
+                                  <label className="font-bold text-slate-800">{f.label}</label>
+                                  {f.type === 'select' ? (
+                                    <select
+                                      value={resExtras[k] || ''}
+                                      onChange={(e) => setResExtra(k, e.target.value)}
+                                      className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                                    >
+                                      <option value="">Not specified</option>
+                                      {(f.options || []).map((opt) => (
+                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      type={f.type === 'date' ? 'date' : f.type === 'url' ? 'url' : 'text'}
+                                      value={resExtras[k] || ''}
+                                      onChange={(e) => setResExtra(k, e.target.value)}
+                                      placeholder={f.placeholder}
+                                      className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="font-bold text-slate-800">Additional Notes</label>
+                            <textarea
+                              rows={2}
+                              value={editFormData.resNotes || ''}
+                              onChange={(e) => setEditFormData({ ...editFormData, resNotes: e.target.value })}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                            />
+                          </div>
+                        </>
+                      );
+                    })()}
 
                     {selectedItem.source === 'community' && selectedItem.type === 'skill' && (
                       <>
@@ -2288,22 +2429,61 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         );
                       })()}
 
-                      {selectedItem.originalContentSub.contentType === 'resource' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                          <div>
-                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Original Source</span>
-                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.originalSource || 'N/A'}</span>
+                      {selectedItem.originalContentSub.contentType === 'resource' && (() => {
+                        const cs = selectedItem.originalContentSub;
+                        const parsed = parseResourceAdditionalInfo(cs.additionalInfo);
+                        const meta = getResourceTypeMeta(parsed.resourceType);
+                        const groups = getResourceSubmissionDisplayGroups(cs);
+                        return (
+                          <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3 rounded-2xl border border-slate-200/80">
+                              <div className="flex items-center gap-2">
+                                <span className="text-slate-400 text-[10px] font-semibold uppercase">Resource Type</span>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase ${
+                                    meta.isCourseLike
+                                      ? 'bg-emerald-50 text-[#006B3F] border border-emerald-200'
+                                      : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                  }`}
+                                >
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-semibold text-slate-600">
+                                {cs.category}
+                              </span>
+                            </div>
+
+                            {groups.map((group) => (
+                              <div key={group.sectionId} className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                                <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">
+                                  {group.title}
+                                </span>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  {group.rows.map((row) => (
+                                    <div key={row.key}>
+                                      <span className="text-slate-400 block text-[10px] font-semibold uppercase">{row.label}</span>
+                                      {row.key === 'sourceUrl' && getSafeExternalUrl(row.value) ? (
+                                        <a
+                                          href={getSafeExternalUrl(row.value)!}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 break-all"
+                                        >
+                                          <span>{row.value}</span>
+                                          <ExternalLink className="w-3 h-3 shrink-0" />
+                                        </a>
+                                      ) : (
+                                        <span className="font-bold text-slate-800 whitespace-pre-line">{row.value}</span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                          <div>
-                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Intended Audience</span>
-                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.intendedAudience || 'All Learners'}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 block text-[10px] font-semibold uppercase">Subject / Topic</span>
-                            <span className="font-bold text-slate-800">{selectedItem.originalContentSub.subjectOrTopic || 'General'}</span>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {selectedItem.originalContentSub.contentType === 'skill' && (
                         <div className="space-y-3">
@@ -2332,7 +2512,7 @@ export const AdminSubmissions: React.FC<AdminSubmissionsProps> = ({ onNavigate }
                         </div>
                       )}
 
-                      {selectedItem.originalContentSub.contentType !== 'opportunity' &&
+                      {selectedItem.originalContentSub.contentType === 'skill' &&
                         selectedItem.originalContentSub.additionalInfo && (
                           <div className="space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
                             <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Additional Information</span>

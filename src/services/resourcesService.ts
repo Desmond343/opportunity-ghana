@@ -7,6 +7,7 @@ import { AuditService } from './auditService';
 import { ALL_VERIFIED_INITIAL_RESOURCES, LEGACY_RESOURCE_ID_MAP } from '../data/verifiedAllResources';
 export { LEGACY_RESOURCE_ID_MAP };
 import { ensureUniqueCourseImages } from '../utils/cardBackgrounds';
+import { matchesResourceGroupFilter, matchesResourceTypeFilter } from '../utils/resourceTypeSchema';
 import {
   collection,
   getDocs,
@@ -143,6 +144,7 @@ function saveStoredResources(items: Resource[]) {
 export interface ResourceFilters {
   category?: string;
   resourceType?: string;
+  resourceGroup?: 'courses' | 'materials' | 'all';
   isFree?: boolean;
   pricingModel?: string;
   search?: string;
@@ -229,8 +231,11 @@ export const ResourcesService = {
       if (filters.category && filters.category !== 'All') {
         items = items.filter(r => r.category.toLowerCase() === filters.category!.toLowerCase());
       }
+      if (filters.resourceGroup && filters.resourceGroup !== 'all') {
+        items = items.filter(r => matchesResourceGroupFilter(r.resourceType, filters.resourceGroup));
+      }
       if (filters.resourceType && filters.resourceType !== 'All') {
-        items = items.filter(r => r.resourceType === filters.resourceType);
+        items = items.filter(r => matchesResourceTypeFilter(r.resourceType, filters.resourceType));
       }
       if (filters.isFree !== undefined) {
         items = items.filter(r => r.isFree === filters.isFree);
