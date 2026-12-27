@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Save, Send, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, HelpCircle, Loader2, Save, Send, X } from 'lucide-react';
 import { OPPORTUNITY_CATEGORIES, RESOURCE_CATEGORIES, SKILL_CATEGORIES } from '../../data/categories';
 import { getSafeExternalUrl } from '../../utils/urlValidation';
 import { ImageUploadField } from '../common/ImageUploadField';
+import { ResourceUrlGuideModal } from './ResourceUrlGuideModal';
 import { CloudflareR2Service } from '../../services/cloudflareR2Service';
 import {
   COVER_IMAGE_HELPER_COPY,
@@ -197,6 +198,8 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [showResubmitConfirm, setShowResubmitConfirm] = useState(false);
+  const [showResourceUrlGuide, setShowResourceUrlGuide] = useState(false);
+  const resourceUrlGuideButtonRef = useRef<HTMLButtonElement | null>(null);
   const isBusy = submitting || savingDraft || resubmitting || uploadingCover;
 
   const validateClient = (): string | null => {
@@ -936,6 +939,15 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
                   className={getInputClass('accessUrl')}
                 />
                 <p className={HINT_CLASS}>Direct link where visitors can access or download the resource.</p>
+                <button
+                  ref={resourceUrlGuideButtonRef}
+                  type="button"
+                  onClick={() => setShowResourceUrlGuide(true)}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-[#006B3F] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition cursor-pointer"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>How to Get a URL for My Resource</span>
+                </button>
               </div>
 
               <div>
@@ -1305,6 +1317,13 @@ export const SubmissionFormFields: React.FC<SubmissionFormFieldsProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {contentType === 'resource' && (
+        <ResourceUrlGuideModal
+          isOpen={showResourceUrlGuide}
+          onClose={() => setShowResourceUrlGuide(false)}
+          returnFocusRef={resourceUrlGuideButtonRef}
+        />
       )}
     </div>
   );
