@@ -81,4 +81,74 @@ assert.ok(
 );
 console.log('PASS: Footer contains separated Official Website, Admissions Portal, and green Details button');
 
+// Test 5: Verify no live countdown remains in institution cards, directory, or detail template
+const detailCode = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/pages/InstitutionDetailPage.tsx'),
+  'utf-8'
+);
+const directoryCode = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/pages/InstitutionsPage.tsx'),
+  'utf-8'
+);
+const oppDetailCode = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/pages/OpportunityDetailPage.tsx'),
+  'utf-8'
+);
+const deadlineBadgeCode = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/components/common/DeadlineBadge.tsx'),
+  'utf-8'
+);
+
+assert.ok(!detailCode.includes('Live Deadline Countdown'), 'FAIL: Live Deadline Countdown label must be removed from InstitutionDetailPage');
+assert.ok(!detailCode.includes('getLiveCountdownParts'), 'FAIL: getLiveCountdownParts helper must be removed from InstitutionDetailPage');
+assert.ok(!detailCode.includes('useCurrentTime'), 'FAIL: useCurrentTime timer hook must be removed from InstitutionDetailPage');
+assert.ok(!detailCode.includes('ghanaLocalTimeStr'), 'FAIL: Live clock timer must be removed from InstitutionDetailPage');
+assert.ok(!detailCode.includes('02 / Admissions & Live Deadlines'), 'FAIL: Live Deadlines header must be updated');
+assert.ok(!cardCode.includes(' days left') && !cardCode.includes('d left') && !cardCode.includes('deadlineInfo.label'), 'FAIL: InstitutionCard must not render days-left countdown text');
+assert.ok(cardCode.includes('deadlineInfo.formattedDate'), 'FAIL: InstitutionCard must display formatted closing date');
+assert.ok(!directoryCode.toLowerCase().includes('countdown'), 'FAIL: InstitutionsPage must not reference countdowns');
+assert.ok(oppDetailCode.includes("hideCountdown={opportunity.category === 'Admissions'}"), 'FAIL: OpportunityDetailPage must hide countdown on Admissions profiles');
+assert.ok(deadlineBadgeCode.includes('hideCountdown'), 'FAIL: DeadlineBadge must support hideCountdown prop');
+
+// Test 6: Confirm actual admission dates, mode, fee, and application links remain intact
+assert.ok(detailCode.includes('Opening Date'), 'FAIL: Opening Date must remain visible');
+assert.ok(detailCode.includes('Closing Date'), 'FAIL: Closing Date must remain visible');
+assert.ok(detailCode.includes('Application Mode'), 'FAIL: Application Mode must remain visible');
+assert.ok(detailCode.includes('Application Fee'), 'FAIL: Application Fee must remain visible');
+assert.ok(detailCode.includes('Apply for {cycle.category}'), 'FAIL: Apply CTA must remain visible');
+assert.ok(detailCode.includes('cycle.applicationPortalUrl'), 'FAIL: Application portal links must remain intact');
+
+// Verify across all institution categories (public universities, technical universities, private/colleges)
+const institutionTypes = new Set(ALL_INSTITUTIONS.map((i) => i.institutionType));
+assert.ok(institutionTypes.size >= 3, 'FAIL: Expected multiple institution categories');
+const cycleCategories = new Set(ALL_INSTITUTIONS.flatMap((i) => i.admissionCycles.map((c) => c.category)));
+assert.ok(cycleCategories.size >= 2, 'FAIL: Expected multiple admission cycle categories');
+for (const inst of ALL_INSTITUTIONS) {
+  for (const cycle of inst.admissionCycles) {
+    assert.ok(
+      cycle.applicationOpenDate || cycle.applicationCloseDate || cycle.extendedDeadline,
+      `FAIL: ${inst.shortName} cycle ${cycle.id} should retain official admission date data`
+    );
+  }
+}
+console.log(
+  `PASS: Live Deadline Countdown removed across ${ALL_INSTITUTIONS.length} institutions (${institutionTypes.size} types, ${cycleCategories.size} admission categories) with all dates, modes, fees, and links preserved`
+);
+
+// Test 7: Verify Key Facts section is collapsible, collapsed by default, and accessible
+assert.ok(detailCode.includes('const [isKeyFactsOpen, setIsKeyFactsOpen] = useState(false);'), 'FAIL: Key Facts must default to collapsed');
+assert.ok(detailCode.includes('setIsKeyFactsOpen(false);'), 'FAIL: Key Facts must reset to collapsed when switching institutions');
+assert.ok(detailCode.includes('id="institution-key-facts-trigger"'), 'FAIL: Key Facts trigger button ID missing');
+assert.ok(detailCode.includes('aria-expanded={isKeyFactsOpen}'), 'FAIL: Key Facts trigger must expose aria-expanded');
+assert.ok(detailCode.includes('aria-controls="institution-key-facts-panel"'), 'FAIL: Key Facts trigger must expose aria-controls');
+assert.ok(detailCode.includes('id="institution-key-facts-panel"'), 'FAIL: Key Facts panel ID missing');
+assert.ok(detailCode.includes('role="region"') && detailCode.includes('aria-labelledby="institution-key-facts-trigger"'), 'FAIL: Key Facts panel must expose accessible region labelling');
+assert.ok(detailCode.includes('ChevronDown') && detailCode.includes('rotate-180'), 'FAIL: Key Facts must include rotating chevron indicator');
+assert.ok(detailCode.includes('grid-rows-[1fr]') && detailCode.includes('grid-rows-[0fr]'), 'FAIL: Key Facts must animate smoothly via CSS grid-rows');
+assert.ok(detailCode.includes('tabIndex={isKeyFactsOpen ? 0 : -1}'), 'FAIL: Links inside collapsed Key Facts panel must not trap keyboard focus');
+assert.ok(detailCode.includes('infoGridItems.map'), 'FAIL: All existing Key Facts items must be preserved');
+assert.ok(detailCode.includes('Verified against GTEC Master Register (Act 1023)'), 'FAIL: GTEC verification notice must be preserved inside expanded Key Facts');
+console.log('PASS: Key Facts accordion defaults to collapsed, rotates chevron, animates smoothly, and preserves all content with accessibility support');
+
 console.log('ALL INSTITUTION CARD LAYOUT TESTS PASSED SUCCESSFULLY!');
+

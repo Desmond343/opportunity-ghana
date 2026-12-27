@@ -19,6 +19,7 @@ interface DeadlineBadgeProps {
   compact?: boolean;
   showDate?: boolean;
   statusOnly?: boolean;
+  hideCountdown?: boolean;
 }
 
 export const DeadlineBadge: React.FC<DeadlineBadgeProps> = ({
@@ -33,7 +34,8 @@ export const DeadlineBadge: React.FC<DeadlineBadgeProps> = ({
   className = '',
   compact = false,
   showDate = false,
-  statusOnly = false
+  statusOnly = false,
+  hideCountdown = false
 }) => {
   const isCompact = compact || statusOnly;
   const now = useCurrentTime();
@@ -159,7 +161,13 @@ export const DeadlineBadge: React.FC<DeadlineBadgeProps> = ({
           aria-label={info.detailText}
         >
           <AlertTriangle className="w-3 h-3 text-[#CE1126] dark:text-rose-400 shrink-0" />
-          <span>{isCompact ? info.label : `Closing Soon • ${info.label}`}</span>
+          <span>
+            {hideCountdown
+              ? `Closing Soon • Closes ${info.formattedDate}`
+              : isCompact
+              ? info.label
+              : `Closing Soon • ${info.label}`}
+          </span>
         </span>
       </div>
     );
@@ -181,7 +189,13 @@ export const DeadlineBadge: React.FC<DeadlineBadgeProps> = ({
           aria-label={info.detailText}
         >
           <Clock className="w-3 h-3 text-[#8C6D00] dark:text-amber-400 shrink-0" />
-          <span>{isCompact ? info.label : `Closing Soon • ${info.label}`}</span>
+          <span>
+            {hideCountdown
+              ? `Closing Soon • Closes ${info.formattedDate}`
+              : isCompact
+              ? info.label
+              : `Closing Soon • ${info.label}`}
+          </span>
         </span>
       </div>
     );
@@ -202,7 +216,11 @@ export const DeadlineBadge: React.FC<DeadlineBadgeProps> = ({
         aria-label={info.detailText}
       >
         <Calendar className="w-3 h-3 text-[#006B3F] dark:text-emerald-400 shrink-0" />
-        <span>{isCompact ? `Open • ${info.label}` : `Open • ${info.label}`}</span>
+        <span>
+          {hideCountdown
+            ? `Open • Closes ${info.formattedDate}`
+            : `Open • ${info.label}`}
+        </span>
       </span>
     </div>
   );

@@ -78,11 +78,7 @@ export const InstitutionCard: React.FC<InstitutionCardProps> = ({
   })();
 
   const mobileDeadlineText = nearest
-    ? nearest.deadlineInfo.label
-        .replace(' days left', 'd left')
-        .replace(' day left', 'd left')
-        .replace('Closes today', 'Today')
-        .replace('Deadline passed', 'Ended')
+    ? nearest.deadlineInfo.formattedDate || 'Portal'
     : 'Portal';
 
   return (
@@ -187,13 +183,13 @@ export const InstitutionCard: React.FC<InstitutionCardProps> = ({
                 {nearest ? nearest.cycle.category : 'Cycle'}
               </span>
               <span
-                className={`font-bold shrink-0 ${
+                className={`font-bold shrink-0 tabular-nums ${
                   nearest?.deadlineInfo.isClosingSoon
                     ? 'text-amber-700 dark:text-amber-400'
                     : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
-                {nearest ? nearest.deadlineInfo.label : primaryCycle?.title || 'Check Portal'}
+                {nearest ? nearest.deadlineInfo.formattedDate : primaryCycle?.title || 'Check Portal'}
               </span>
             </div>
           </div>

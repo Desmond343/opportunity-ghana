@@ -280,7 +280,7 @@ export class InstitutionsService {
   }
 
   /**
-   * Calculates detailed countdown info for a cycle's deadline
+   * Calculates detailed deadline status info for a cycle's deadline
    */
   static getCycleDeadlineInfo(cycle: AdmissionCycle): DeadlineInfo | null {
     const deadline = cycle.extendedDeadline || cycle.applicationCloseDate;

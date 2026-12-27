@@ -155,7 +155,7 @@ export const InstitutionsPage: React.FC<InstitutionsPageProps> = ({
         <div className="bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 rounded-xl p-4 mb-6 flex items-start gap-3">
           <Info className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-sky-900 dark:text-sky-200 leading-relaxed">
-            <span className="font-bold">Official Regulatory Standards:</span> All institutions in this directory are verified against the Ghana Tertiary Education Commission (GTEC) register established under the Education Regulatory Bodies Act, 2020 (Act 1023). Admission deadlines and countdowns are dynamically updated. Never pay fees to unverified individuals; purchase e-vouchers only via authorized banks or official USSD short codes.
+            <span className="font-bold">Official Regulatory Standards:</span> All institutions in this directory are verified against the Ghana Tertiary Education Commission (GTEC) register established under the Education Regulatory Bodies Act, 2020 (Act 1023). Admission deadlines are regularly updated from official institutional sources. Never pay fees to unverified individuals; purchase e-vouchers only via authorized banks or official USSD short codes.
           </div>
         </div>
 

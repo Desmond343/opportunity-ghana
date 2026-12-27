@@ -3,8 +3,6 @@ import { InstitutionsService } from '../services/institutionsService';
 import { SavedService } from '../services/savedService';
 import { useAuth } from '../services/authContext';
 import {
-  useCurrentTime,
-  calculateDeadlineInfo,
   parseDeadlineDate,
   formatDeadlineDate
 } from '../services/deadlineService';
@@ -24,6 +22,7 @@ import {
   Calendar,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   CreditCard,
@@ -78,71 +77,6 @@ function formatReadableIsoDate(raw?: string): string | null {
   const parsed = parseDeadlineDate(raw) || new Date(raw);
   if (Number.isNaN(parsed.getTime())) return raw;
   return formatDeadlineDate(parsed, false);
-}
-
-function getLiveCountdownParts(
-  deadlineRaw: string | undefined,
-  now: Date
-): {
-  hasDeadline: boolean;
-  isClosed: boolean;
-  isClosingSoon: boolean;
-  days: number;
-  hours: number;
-  minutes: number;
-  summaryText: string;
-} {
-  if (!deadlineRaw) {
-    return {
-      hasDeadline: false,
-      isClosed: false,
-      isClosingSoon: false,
-      days: 0,
-      hours: 0,
-      minutes: 0,
-      summaryText: 'Deadline not confirmed'
-    };
-  }
-
-  const info = calculateDeadlineInfo(deadlineRaw, { now });
-  if (!info.targetDate) {
-    return {
-      hasDeadline: false,
-      isClosed: false,
-      isClosingSoon: false,
-      days: 0,
-      hours: 0,
-      minutes: 0,
-      summaryText: info.status === 'rolling' ? 'Rolling admissions' : 'Deadline not confirmed'
-    };
-  }
-
-  if (info.isClosed || info.diffMs <= 0) {
-    return {
-      hasDeadline: true,
-      isClosed: true,
-      isClosingSoon: false,
-      days: 0,
-      hours: 0,
-      minutes: 0,
-      summaryText: 'Deadline passed'
-    };
-  }
-
-  const totalMinutes = Math.floor(info.diffMs / (1000 * 60));
-  const days = Math.floor(totalMinutes / (60 * 24));
-  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
-  const minutes = totalMinutes % 60;
-
-  return {
-    hasDeadline: true,
-    isClosed: false,
-    isClosingSoon: info.isClosingSoon,
-    days,
-    hours,
-    minutes,
-    summaryText: info.label
-  };
 }
 
 function getStatusVisuals(status: AdmissionStatus) {
@@ -203,20 +137,20 @@ function formatAccreditationLabel(inst: Institution): string {
 
 export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ slug, onNavigate }) => {
   const { currentUser, getIdToken } = useAuth();
-  const now = useCurrentTime();
 
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Compute live real-time institution admission statuses whenever `now` advances or admin edits URLs
+  // Compute institution admission statuses on load or when admin updates URLs
   const institution = useMemo(() => {
     const raw = InstitutionsService.getBySlug(slug);
     return raw ? InstitutionsService.computeRealTimeStatus(raw) : null;
-  }, [slug, now, refreshTick]);
+  }, [slug, refreshTick]);
 
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [heroFallback, setHeroFallback] = useState(false);
+  const [isKeyFactsOpen, setIsKeyFactsOpen] = useState(false);
 
   // Programme directory filters
   const [programmeSearch, setProgrammeSearch] = useState('');
@@ -225,6 +159,7 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
 
   useEffect(() => {
     setHeroFallback(false);
+    setIsKeyFactsOpen(false);
     setProgrammeSearch('');
     setSelectedFaculty('All');
     setSelectedLevel('All');
@@ -451,11 +386,6 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
   };
 
   const primaryFeeCycle = institution.admissionCycles.find((c) => c.feeInfo?.isPublished) || primaryCycle;
-  const ghanaLocalTimeStr = now.toLocaleTimeString('en-GB', {
-    timeZone: 'Africa/Accra',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
 
   const infoGridItems: { label: string; value: string; href?: string }[] = [
     { label: 'Institution Name', value: institution.name },
@@ -789,48 +719,81 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
         </div>
       </nav>
 
-      {/* 3. INSTITUTION INFORMATION SECTION */}
+      {/* 3. INSTITUTION INFORMATION SECTION (COLLAPSIBLE KEY FACTS) */}
       <section
         id="institution-overview"
         className="bg-slate-50 dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 scroll-mt-14"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-              Institution Key Facts
-            </h2>
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Verified against GTEC Master Register (Act 1023)
-            </span>
-          </div>
-
-          <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
-            {infoGridItems.map((item) => (
-              <div
-                key={item.label}
-                className="border-t border-slate-200 dark:border-slate-800 pt-3 min-w-0"
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#141B29] overflow-hidden transition-colors">
+            <h2 className="m-0">
+              <button
+                type="button"
+                id="institution-key-facts-trigger"
+                aria-expanded={isKeyFactsOpen}
+                aria-controls="institution-key-facts-panel"
+                onClick={() => setIsKeyFactsOpen((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-3.5 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#006B3F] dark:focus-visible:ring-emerald-400 transition-colors cursor-pointer"
               >
-                <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {item.label}
-                </dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                  {item.href ? (
-                    <a
-                      href={item.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
-                    >
-                      <span className="truncate">{item.value}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  ) : (
-                    item.value
-                  )}
-                </dd>
+                <span className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  Key Facts
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-5 h-5 text-[#006B3F] dark:text-emerald-400 shrink-0 transition-transform duration-300 ease-in-out ${
+                    isKeyFactsOpen ? 'rotate-180' : 'rotate-0'
+                  }`}
+                />
+              </button>
+            </h2>
+
+            <div
+              id="institution-key-facts-panel"
+              role="region"
+              aria-labelledby="institution-key-facts-trigger"
+              aria-hidden={!isKeyFactsOpen}
+              className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                isKeyFactsOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+              }`}
+            >
+              <div className="overflow-hidden">
+                <div className="px-4 pb-5 pt-3 sm:px-5 sm:pb-6 sm:pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                  <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Verified against GTEC Master Register (Act 1023)
+                  </span>
+
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+                    {infoGridItems.map((item) => (
+                      <div
+                        key={item.label}
+                        className="border-t border-slate-200 dark:border-slate-800 pt-3 min-w-0"
+                      >
+                        <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {item.label}
+                        </dt>
+                        <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {item.href ? (
+                            <a
+                              href={item.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              tabIndex={isKeyFactsOpen ? 0 : -1}
+                              className="text-[#006B3F] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                            >
+                              <span className="truncate">{item.value}</span>
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            </a>
+                          ) : (
+                            item.value
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
               </div>
-            ))}
-          </dl>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -985,7 +948,7 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#006B3F] dark:text-emerald-400">
-                02 / Admissions & Live Deadlines
+                02 / Admissions & Deadlines
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                 {institution.primaryAcademicYear} Admissions Information
@@ -993,9 +956,6 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                Ghana Local Time (GMT): <strong>{ghanaLocalTimeStr}</strong>
-              </span>
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold ${overallStatusVisual.badgeClass}`}
               >
@@ -1010,8 +970,7 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
             {institution.admissionCycles.map((cycle: AdmissionCycle) => {
               const statusVisual = getStatusVisuals(cycle.status);
               const effectiveDeadline = cycle.extendedDeadline || cycle.applicationCloseDate;
-              const countdown = getLiveCountdownParts(effectiveDeadline, now);
-              const isCycleClosed = cycle.status === 'CLOSED' || countdown.isClosed;
+              const isCycleClosed = cycle.status === 'CLOSED';
               const isCycleOpen =
                 !isCycleClosed &&
                 (cycle.status === 'OPEN' || cycle.status === 'CLOSING_SOON');
@@ -1047,63 +1006,6 @@ export const InstitutionDetailPage: React.FC<InstitutionDetailPageProps> = ({ sl
                       <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                         {cycle.description}
                       </p>
-                    </div>
-
-                    {/* Live Ghana Time Dynamic Countdown */}
-                    <div className="rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                          Live Deadline Countdown
-                        </span>
-                        <span
-                          className={`font-bold tabular-nums ${
-                            isCycleClosed
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : countdown.isClosingSoon
-                              ? 'text-orange-600 dark:text-orange-400'
-                              : countdown.hasDeadline
-                              ? 'text-[#006B3F] dark:text-emerald-400'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {countdown.summaryText}
-                        </span>
-                      </div>
-
-                      {countdown.hasDeadline && !isCycleClosed ? (
-                        <div className="grid grid-cols-3 gap-2 text-center">
-                          <div className="bg-white dark:bg-[#141B29] border border-slate-200 dark:border-slate-700/80 rounded-lg py-2">
-                            <span className="block text-lg font-bold text-slate-900 dark:text-white tabular-nums">
-                              {countdown.days}
-                            </span>
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
-                              Days
-                            </span>
-                          </div>
-                          <div className="bg-white dark:bg-[#141B29] border border-slate-200 dark:border-slate-700/80 rounded-lg py-2">
-                            <span className="block text-lg font-bold text-slate-900 dark:text-white tabular-nums">
-                              {countdown.hours}
-                            </span>
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
-                              Hours
-                            </span>
-                          </div>
-                          <div className="bg-white dark:bg-[#141B29] border border-slate-200 dark:border-slate-700/80 rounded-lg py-2">
-                            <span className="block text-lg font-bold text-slate-900 dark:text-white tabular-nums">
-                              {countdown.minutes}
-                            </span>
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
-                              Minutes
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {isCycleClosed
-                            ? 'This admission window has closed according to the official deadline.'
-                            : 'Official closing date has not yet been confirmed by the institution.'}
-                        </p>
-                      )}
                     </div>
 
                     {/* Cycle Structured Details */}

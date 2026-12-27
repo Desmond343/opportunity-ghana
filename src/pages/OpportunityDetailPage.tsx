@@ -834,6 +834,7 @@ export const OpportunityDetailPage: React.FC<OpportunityDetailPageProps> = ({ sl
                   nextOpeningDate={opportunity.nextOpeningDate}
                   nextOpeningType={opportunity.nextOpeningType}
                   nextOpeningNote={opportunity.nextOpeningNote}
+                  hideCountdown={opportunity.category === 'Admissions'}
                 />
               </div>
             </div>
