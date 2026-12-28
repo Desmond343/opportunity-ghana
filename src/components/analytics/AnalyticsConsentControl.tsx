@@ -46,7 +46,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
     };
   }, []);
 
-  const handleAccept = () => {
+  const handleContinue = () => {
     setAnalyticsConsentStatus('granted');
     setConsent('granted');
     setBannerDismissed(true);
@@ -54,7 +54,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
     trackPageView(currentPath, document.title, { isInternalUser, userId, force: true });
   };
 
-  const handleDecline = () => {
+  const handleDisable = () => {
     setAnalyticsConsentStatus('denied');
     setConsent('denied');
     setBannerDismissed(true);
@@ -80,23 +80,16 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
                   Privacy-First Analytics
                 </p>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
-                  We use anonymous, first-party visit counts to understand which scholarships and resources help visitors most. No passwords, form entries, or ad tracking.
+                  Clicking Continue means you agree to first-party analytics tracking—page views, active session duration, traffic sources, and general device type—to help us improve Opportunity Ghana. Passwords and form entries are never recorded. Browsing without clicking Continue does not enable tracking, and you can disable analytics anytime in Privacy &amp; Analytics settings.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center">
                 <button
                   type="button"
-                  onClick={handleAccept}
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-[#006B3F] hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  onClick={handleContinue}
+                  className="w-full py-1.5 px-3 rounded-lg bg-[#006B3F] hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006B3F] focus-visible:ring-offset-2 dark:focus-visible:ring-emerald-400 dark:focus-visible:ring-offset-[#141B29]"
                 >
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDecline}
-                  className="flex-1 py-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
-                >
-                  Decline
+                  Continue
                 </button>
               </div>
             </div>
@@ -193,14 +186,14 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
-                onClick={handleDecline}
+                onClick={handleDisable}
                 className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
               >
                 Disable Analytics
               </button>
               <button
                 type="button"
-                onClick={handleAccept}
+                onClick={handleContinue}
                 disabled={dntActive}
                 className="px-4 py-2 rounded-xl bg-[#006B3F] hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white cursor-pointer"
               >
