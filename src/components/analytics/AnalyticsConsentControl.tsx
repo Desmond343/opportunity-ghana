@@ -80,7 +80,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
                   Privacy-First Analytics
                 </p>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
-                  Clicking Continue means you agree to first-party analytics tracking—page views, active session duration, traffic sources, and general device type—to help us improve Opportunity Ghana. Passwords and form entries are never recorded. Browsing without clicking Continue does not enable tracking, and you can disable analytics anytime in Privacy &amp; Analytics settings.
+                  We use analytics to understand how visitors use our website and improve your experience.
                 </p>
               </div>
               <div className="flex items-center">
