@@ -253,6 +253,124 @@ export async function readCollectionFromFirestore(
   }
 }
 
+export async function readOpportunityBySlugFromFirestore(
+  slugOrId: string,
+  options?: {
+    publicStatuses?: string[];
+  }
+): Promise<{ ok: boolean; item: Record<string, any> | null; error?: string; needsFallback?: boolean }> {
+  const cleanKey = (slugOrId || '').trim();
+  if (!cleanKey || cleanKey.includes('/') || cleanKey.includes('..') || cleanKey.length > 200) {
+    return { ok: true, item: null };
+  }
+
+  const publicStatuses = options?.publicStatuses || ['published', 'closed'];
+  const isPublicDoc = (doc: Record<string, any> | null): boolean => {
+    if (!doc) return false;
+    if (!publicStatuses.includes(String(doc.status || ''))) return false;
+    if (doc.submissionStatus === 'pending' || doc.submissionStatus === 'rejected') return false;
+    return true;
+  };
+
+  // 1. Credentialed Firebase Admin SDK
+  if (adminDb && isInitialized) {
+    try {
+      const colRef = adminDb.collection('opportunities');
+      const bySlug = await colRef
+        .where('slug', '==', cleanKey)
+        .limit(5)
+        .get();
+      for (const d of bySlug.docs) {
+        const data = { id: d.id, ...d.data() };
+        if (isPublicDoc(data)) return { ok: true, item: data };
+      }
+      const byId = await colRef.doc(cleanKey).get();
+      if (byId.exists) {
+        const data = { id: byId.id, ...byId.data() };
+        if (isPublicDoc(data)) return { ok: true, item: data };
+      }
+      return { ok: true, item: null };
+    } catch (err: any) {
+      return { ok: false, item: null, error: err?.message || 'Admin Firestore lookup failed', needsFallback: true };
+    }
+  }
+
+  // 2. Public Firestore REST :runQuery (includes status filter required by firestore.rules)
+  try {
+    const queryResp = await fetch(`${getFirestoreBaseRestUrl()}:runQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'opportunities' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'slug' },
+                    op: 'EQUAL',
+                    value: { stringValue: cleanKey }
+                  }
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'IN',
+                    value: {
+                      arrayValue: {
+                        values: publicStatuses.map((s) => ({ stringValue: s }))
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          limit: 5
+        }
+      }),
+      signal: AbortSignal.timeout(5000)
+    });
+
+    if (queryResp.ok) {
+      const rows = (await queryResp.json()) as any[];
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!row?.document) continue;
+          const parsed = parseFirestoreDoc(row.document);
+          if (parsed && isPublicDoc(parsed)) {
+            return { ok: true, item: parsed };
+          }
+        }
+      }
+    } else {
+      const errText = await queryResp.text().catch(() => '');
+      const errorMsg = parseRestError(errText, queryResp.status);
+      // Missing composite index (FAILED_PRECONDITION) or rule rejection -> signal caller to fall back to status-filtered collection scan
+      return { ok: false, item: null, error: errorMsg, needsFallback: true };
+    }
+
+    // 3. Direct document ID lookup fallback (single document read)
+    const docResp = await fetch(
+      `${getFirestoreBaseRestUrl()}/opportunities/${encodeURIComponent(cleanKey)}`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    if (docResp.ok) {
+      const rawDoc = await docResp.json();
+      const parsed = parseFirestoreDoc(rawDoc);
+      if (parsed && isPublicDoc(parsed)) {
+        return { ok: true, item: parsed };
+      }
+    }
+
+    return { ok: true, item: null };
+  } catch (err: any) {
+    return { ok: false, item: null, error: err?.message || 'Firestore REST lookup failed', needsFallback: true };
+  }
+}
+
 export async function writeDocToFirestoreRestOrAdmin(
   collectionName: 'opportunities' | 'resources' | 'skills',
   docId: string,

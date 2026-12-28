@@ -6,6 +6,14 @@
       "destination": "/api"
     },
     {
+      "source": "/opportunities/submit",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/opportunities/:slug",
+      "destination": "/api?__og_slug=:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

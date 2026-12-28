@@ -43,6 +43,10 @@ import {
   deleteDocFromFirestoreRestOrAdmin,
   stripPrivateFieldsForPublic
 } from './server/publicFirestoreRest.ts';
+import {
+  normalizeOpportunitySlugParam,
+  renderOpportunityHtmlPage
+} from './server/opportunityOg.ts';
 import * as XLSX from 'xlsx';
 
 const ALL_VERIFIED_INITIAL = [
@@ -3107,6 +3111,53 @@ app.get(['/manifest.json', '/manifest.webmanifest'], (req, res, next) => {
   next();
 });
 
+let devViteServer: any = null;
+
+// Dynamic Open Graph & Twitter Card HTML preview injection for individual opportunity pages
+app.get('/opportunities/:slug', async (req, res, next) => {
+  try {
+    const cleanSlug = normalizeOpportunitySlugParam(req.params.slug);
+    if (!cleanSlug) {
+      return next();
+    }
+
+    const htmlPath = isProduction
+      ? path.resolve(process.cwd(), 'dist', 'index.html')
+      : path.resolve(process.cwd(), 'index.html');
+
+    if (!fs.existsSync(htmlPath)) {
+      return next();
+    }
+
+    let rawHtml = fs.readFileSync(htmlPath, 'utf8');
+    if (!isProduction && devViteServer) {
+      rawHtml = await devViteServer.transformIndexHtml(req.originalUrl, rawHtml);
+    }
+
+    const rendered = await renderOpportunityHtmlPage({
+      html: rawHtml,
+      slug: cleanSlug,
+      headers: req.headers,
+      diskPublishedOpps: serverPublishedOppsMap.values(),
+      initialVerifiedOpps: ALL_VERIFIED_INITIAL
+    });
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (isProduction) {
+      res.setHeader(
+        'Cache-Control',
+        rendered.found ? 'public, s-maxage=300, stale-while-revalidate=600' : 'public, s-maxage=60'
+      );
+    } else {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+    return res.status(200).send(rendered.html);
+  } catch (err: any) {
+    console.warn('[OG Preview] Failed to render opportunity metadata:', err?.message || err);
+    return next();
+  }
+});
+
 // Vite Middleware for Development / Static file server for Production
 async function setupVite() {
   const httpServer = http.createServer(app);
@@ -3122,6 +3173,7 @@ async function setupVite() {
       },
       appType: 'spa'
     });
+    devViteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
