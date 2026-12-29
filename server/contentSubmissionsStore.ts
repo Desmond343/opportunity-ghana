@@ -581,16 +581,24 @@ export async function createContentSubmissionInFirestore(
     const errorCode: ContentSubmissionWriteErrorCode =
       resp.status === 403 ? 'permission_denied' : 'firestore_error';
 
+    const fieldKeys = Object.keys(cleanRecord);
     console.warn('[ContentSubmissionsStore] Firestore REST create failed:', {
       projectId,
       databaseId,
       collection: COLLECTION,
+      docId: record.id,
       contentType: record.contentType,
       authMode,
       status: resp.status,
+      fieldCount: fieldKeys.length,
+      fieldKeys,
+      hasPendingImageKey: Boolean(cleanRecord.pendingImageKey),
+      hasImageStorageKey: Boolean(cleanRecord.imageStorageKey),
       error: msg,
       ...(resp.status === 403
-        ? { hint: 'Verify firestore.rules for /content_submissions is published to the live database.' }
+        ? {
+            hint: 'HTTP 403 PERMISSION_DENIED occurs when firestore.rules are outdated, a field validation rule rejects the payload, or rule evaluation exceeds Firestore complexity limits.'
+          }
         : {})
     });
     return { ok: false, driver: 'firestore-rest', error: msg, errorCode, httpStatus: resp.status };

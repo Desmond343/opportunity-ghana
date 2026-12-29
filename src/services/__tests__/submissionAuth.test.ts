@@ -118,6 +118,32 @@ async function run() {
       block.includes('allow delete: if isAdminOrEditor();'),
       'delete must remain restricted to admins/editors'
     );
+    assert.ok(
+      block.includes('allow get: if isAdminOrEditor() || (isAuthenticated() && (resource == null ||'),
+      'get must safely allow resource == null so collision checks return 404 instead of 403'
+    );
+
+    // Regression: keep rules expression-efficient so full Opportunity/Resource payloads with cover images
+    // never cross Firestore's per-request expression evaluation limit (which surfaces as HTTP 403 PERMISSION_DENIED).
+    const csHelpersStart = rules.indexOf('function isValidOwnedCoverStorageParts');
+    const csHelpersBlock = rules.slice(csHelpersStart, idx);
+    assert.ok(csHelpersStart >= 0, 'Missing single-split isValidOwnedCoverStorageParts helper');
+    assert.ok(csHelpersBlock.includes('isValidOwnedPendingR2Parts'), 'Missing single-split isValidOwnedPendingR2Parts helper');
+    assert.ok(csHelpersBlock.includes('let keys = data.keys();'), 'isValidContentSubmissionPayload must cache data.keys()');
+    assert.equal(
+      (csHelpersBlock.match(/\.split\(/g) || []).length,
+      2,
+      'content_submissions key validators must call split() only once per helper (2 total), not 4 times each'
+    );
+    assert.ok(
+      csHelpersBlock.includes("!key.matches('.*\\\\.\\\\..*')"),
+      'key validators must reject .. traversal segments'
+    );
+    assert.equal(
+      csHelpersBlock.includes('isOptionalContentString('),
+      false,
+      'avoid per-field isOptionalContentString wrapper calls that inflate Firestore rule expression count'
+    );
   });
 
   await test('live submission, edit, resubmit, upload, and admin endpoints reject unauthenticated requests with HTTP 401', async () => {

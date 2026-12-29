@@ -1052,11 +1052,18 @@ export function createContentSubmissionsRouter() {
       const saveResult = await createContentSubmissionInFirestore(record, usableToken);
       if (!saveResult.ok) {
         if (saveResult.errorCode === 'permission_denied') {
+          if (saveResult.httpStatus === 401) {
+            return res.status(401).json({
+              success: false,
+              code: 'auth_required',
+              error: 'Your sign-in session is missing or expired. Please sign in again and retry.'
+            });
+          }
           return res.status(503).json({
             success: false,
             code: 'firestore_permission_denied',
             error:
-              'Submissions cannot be saved yet because database write permissions for content submissions are not active. Please ensure the latest firestore.rules are published in Firebase Console, then try again.'
+              'Your submission could not be saved because database security validation rejected the request. Please review your details and try again. If you attached a cover image, try removing it or contact the Opportunity Ghana team if the issue continues.'
           });
         }
         if (saveResult.errorCode === 'config_missing') {

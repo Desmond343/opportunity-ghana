@@ -228,57 +228,57 @@ service cloud.firestore {
     }
 
     // 17. Community Content Submissions (Opportunities, Educational Resources, Skills):
-    // - Guests and authenticated users can create validated pending submissions only after acknowledging the manual.
+    // - Authenticated users can create validated pending submissions tied strictly to request.auth.uid.
     // - Authenticated contributors can read ONLY their own submissions (never other users' or guests').
     // - Authenticated contributors can edit/resubmit ONLY their own submission while status == 'changes_requested',
     //   and can ONLY keep status as 'changes_requested' or move it to 'resubmitted'.
     // - Contributors can NEVER alter admin notes, correction records, review fields, identity fields, or approve/publish.
     // - Administrators/Editors retain full read, review, update, and delete permissions.
-    function isOptionalContentString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
-    }
-
-    function isValidOptionalInt(data, field) {
-      return !(field in data) || (data[field] is int && data[field] >= 0 && data[field] <= 100);
-    }
-
-    function isValidCoverUrlField(data) {
-      return !('imageUrl' in data) ||
-        (data.imageUrl is string && data.imageUrl.size() <= 1000 &&
-          (data.imageUrl == '' || data.imageUrl.matches('^https://.*')));
+    // - Note: Single-split helpers, cached keys, and inlined optional checks keep rule evaluation
+    //   comfortably below Firestore's per-request expression limit even on full payloads with cover images.
+    function isValidOwnedCoverStorageParts(parts, uid) {
+      return parts.size() == 4 &&
+        parts[0] == 'content-covers' &&
+        parts[1] in ['opportunities', 'resources', 'skills'] &&
+        parts[2] == uid &&
+        parts[3].matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$');
     }
 
     function isValidOwnedCoverStorageKey(key, uid) {
       return key is string &&
         (key == '' || (
           key.size() <= 500 &&
-          key.split('/').size() == 4 &&
-          key.split('/')[0] == 'content-covers' &&
-          key.split('/')[1] in ['opportunities', 'resources', 'skills'] &&
-          key.split('/')[2] == uid &&
-          key.matches('^content-covers/(opportunities|resources|skills)/[^/]+/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$')
+          !key.matches('.*\\.\\..*') &&
+          isValidOwnedCoverStorageParts(key.split('/'), uid)
         ));
+    }
+
+    function isValidOwnedPendingR2Parts(parts, uid, submissionId) {
+      return parts.size() == 4 &&
+        parts[0] == 'pending' &&
+        parts[1] == uid &&
+        parts[2] == submissionId &&
+        parts[2].matches('^[a-zA-Z0-9_-]{1,120}$') &&
+        parts[3].matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$');
     }
 
     function isValidOwnedPendingR2Key(key, uid, submissionId) {
       return key is string &&
         (key == '' || (
           key.size() <= 500 &&
-          key.split('/').size() == 4 &&
-          key.split('/')[0] == 'pending' &&
-          key.split('/')[1] == uid &&
-          key.split('/')[2] == submissionId &&
-          key.matches('^pending/[^/]+/[a-zA-Z0-9_-]{1,120}/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$')
+          !key.matches('.*\\.\\..*') &&
+          isValidOwnedPendingR2Parts(key.split('/'), uid, submissionId)
         ));
     }
 
     function isValidContentSubmissionPayload(data) {
-      return data.keys().hasAll([
+      let keys = data.keys();
+      return keys.hasAll([
           'id', 'contentType', 'title', 'category', 'description',
           'manualAcknowledged', 'manualVersion', 'acknowledgedAt',
           'status', 'adminNotes', 'submittedAt', 'createdAt', 'updatedAt'
         ]) &&
-        data.keys().hasOnly([
+        keys.hasOnly([
           'id', 'contentType', 'title', 'category', 'description', 'primaryUrl', 'sourceUrl',
           'organizationName', 'eligibilityRequirements', 'location', 'deadline', 'fundingType',
           'fundingAmount', 'applicationUrl', 'contactInfo',
@@ -309,40 +309,40 @@ service cloud.firestore {
         data.submittedAt is string && data.submittedAt.size() <= 64 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
-        isOptionalContentString(data, 'primaryUrl', 1000) &&
-        isOptionalContentString(data, 'sourceUrl', 1000) &&
-        isOptionalContentString(data, 'organizationName', 200) &&
-        isOptionalContentString(data, 'eligibilityRequirements', 3000) &&
-        isOptionalContentString(data, 'location', 200) &&
-        isOptionalContentString(data, 'deadline', 120) &&
-        isOptionalContentString(data, 'fundingType', 120) &&
-        isOptionalContentString(data, 'fundingAmount', 160) &&
-        isOptionalContentString(data, 'applicationUrl', 1000) &&
-        isOptionalContentString(data, 'contactInfo', 300) &&
-        isOptionalContentString(data, 'intendedAudience', 500) &&
-        isOptionalContentString(data, 'subjectOrTopic', 200) &&
-        isOptionalContentString(data, 'accessUrl', 1000) &&
-        isOptionalContentString(data, 'originalSource', 300) &&
-        isOptionalContentString(data, 'learningOutcomes', 3000) &&
+        (!('primaryUrl' in data) || (data.primaryUrl is string && data.primaryUrl.size() <= 1000)) &&
+        (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000)) &&
+        (!('organizationName' in data) || (data.organizationName is string && data.organizationName.size() <= 200)) &&
+        (!('eligibilityRequirements' in data) || (data.eligibilityRequirements is string && data.eligibilityRequirements.size() <= 3000)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 200)) &&
+        (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 120)) &&
+        (!('fundingType' in data) || (data.fundingType is string && data.fundingType.size() <= 120)) &&
+        (!('fundingAmount' in data) || (data.fundingAmount is string && data.fundingAmount.size() <= 160)) &&
+        (!('applicationUrl' in data) || (data.applicationUrl is string && data.applicationUrl.size() <= 1000)) &&
+        (!('contactInfo' in data) || (data.contactInfo is string && data.contactInfo.size() <= 300)) &&
+        (!('intendedAudience' in data) || (data.intendedAudience is string && data.intendedAudience.size() <= 500)) &&
+        (!('subjectOrTopic' in data) || (data.subjectOrTopic is string && data.subjectOrTopic.size() <= 200)) &&
+        (!('accessUrl' in data) || (data.accessUrl is string && data.accessUrl.size() <= 1000)) &&
+        (!('originalSource' in data) || (data.originalSource is string && data.originalSource.size() <= 300)) &&
+        (!('learningOutcomes' in data) || (data.learningOutcomes is string && data.learningOutcomes.size() <= 3000)) &&
         (!('learningLevel' in data) || (data.learningLevel in ['beginner', 'intermediate', 'advanced'])) &&
-        isOptionalContentString(data, 'relatedLearningResources', 3000) &&
-        isOptionalContentString(data, 'additionalInfo', 3000) &&
-        isValidCoverUrlField(data) &&
-        isOptionalContentString(data, 'imageStorageKey', 500) &&
-        isOptionalContentString(data, 'imageFileName', 200) &&
-        isOptionalContentString(data, 'imageUploadedAt', 64) &&
-        isOptionalContentString(data, 'pendingImageKey', 500) &&
-        isOptionalContentString(data, 'contributorId', 128) &&
-        isOptionalContentString(data, 'contributorEmail', 254) &&
-        isOptionalContentString(data, 'contributorName', 160) &&
-        isOptionalContentString(data, 'correctionInstructions', 3000) &&
-        isOptionalContentString(data, 'correctionRequestedAt', 64) &&
-        isOptionalContentString(data, 'correctionRequestedBy', 254) &&
+        (!('relatedLearningResources' in data) || (data.relatedLearningResources is string && data.relatedLearningResources.size() <= 3000)) &&
+        (!('additionalInfo' in data) || (data.additionalInfo is string && data.additionalInfo.size() <= 3000)) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000 && (data.imageUrl == '' || data.imageUrl.matches('^https://.*')))) &&
+        (!('imageStorageKey' in data) || (data.imageStorageKey is string && data.imageStorageKey.size() <= 500)) &&
+        (!('imageFileName' in data) || (data.imageFileName is string && data.imageFileName.size() <= 200)) &&
+        (!('imageUploadedAt' in data) || (data.imageUploadedAt is string && data.imageUploadedAt.size() <= 64)) &&
+        (!('pendingImageKey' in data) || (data.pendingImageKey is string && data.pendingImageKey.size() <= 500)) &&
+        (!('contributorId' in data) || (data.contributorId is string && data.contributorId.size() <= 128)) &&
+        (!('contributorEmail' in data) || (data.contributorEmail is string && data.contributorEmail.size() <= 254)) &&
+        (!('contributorName' in data) || (data.contributorName is string && data.contributorName.size() <= 160)) &&
+        (!('correctionInstructions' in data) || (data.correctionInstructions is string && data.correctionInstructions.size() <= 3000)) &&
+        (!('correctionRequestedAt' in data) || (data.correctionRequestedAt is string && data.correctionRequestedAt.size() <= 64)) &&
+        (!('correctionRequestedBy' in data) || (data.correctionRequestedBy is string && data.correctionRequestedBy.size() <= 254)) &&
         (!('correctionFields' in data) || (data.correctionFields is list && data.correctionFields.size() <= 20)) &&
-        isValidOptionalInt(data, 'correctionRequestCount') &&
-        isOptionalContentString(data, 'resubmittedAt', 64) &&
-        isValidOptionalInt(data, 'resubmissionCount') &&
-        isOptionalContentString(data, 'lastModifiedAt', 64) &&
+        (!('correctionRequestCount' in data) || (data.correctionRequestCount is int && data.correctionRequestCount >= 0 && data.correctionRequestCount <= 100)) &&
+        (!('resubmittedAt' in data) || (data.resubmittedAt is string && data.resubmittedAt.size() <= 64)) &&
+        (!('resubmissionCount' in data) || (data.resubmissionCount is int && data.resubmissionCount >= 0 && data.resubmissionCount <= 100)) &&
+        (!('lastModifiedAt' in data) || (data.lastModifiedAt is string && data.lastModifiedAt.size() <= 64)) &&
         (!('originalData' in data) || (data.originalData is map && data.originalData.keys().size() <= 30)) &&
         (!('previousSubmissionData' in data) || (data.previousSubmissionData is map && data.previousSubmissionData.keys().size() <= 30)) &&
         (!('submissionHistory' in data) || (data.submissionHistory is list && data.submissionHistory.size() <= 30));
@@ -365,13 +365,13 @@ service cloud.firestore {
           'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
         ]) &&
         (
-          !next.diff(existing).affectedKeys().hasAny(['imageStorageKey']) ||
           !('imageStorageKey' in next) ||
+          (('imageStorageKey' in existing) && next.imageStorageKey == existing.imageStorageKey) ||
           isValidOwnedCoverStorageKey(next.imageStorageKey, request.auth.uid)
         ) &&
         (
-          !next.diff(existing).affectedKeys().hasAny(['pendingImageKey']) ||
           !('pendingImageKey' in next) ||
+          (('pendingImageKey' in existing) && next.pendingImageKey == existing.pendingImageKey) ||
           isValidOwnedPendingR2Key(next.pendingImageKey, request.auth.uid, submissionId)
         ) &&
         (!('originalData' in existing) || existing.originalData == null || next.originalData == existing.originalData) &&
@@ -393,6 +393,7 @@ service cloud.firestore {
 
     match /content_submissions/{submissionId} {
       allow create: if submissionId is string && submissionId.size() <= 128 &&
+        isAuthenticated() &&
         isValidContentSubmissionPayload(request.resource.data) &&
         request.resource.data.id == submissionId &&
         request.resource.data.status == 'pending' &&
@@ -406,7 +407,6 @@ service cloud.firestore {
           'originalData', 'previousSubmissionData',
           'lastNotificationEvent', 'lastNotificationStatus', 'lastNotificationAt', 'lastNotificationError'
         ]) &&
-        isAuthenticated() &&
         ('contributorId' in request.resource.data) &&
         request.resource.data.contributorId is string &&
         request.resource.data.contributorId == request.auth.uid &&
@@ -414,7 +414,8 @@ service cloud.firestore {
           isValidOwnedCoverStorageKey(request.resource.data.imageStorageKey, request.auth.uid)) &&
         (!('pendingImageKey' in request.resource.data) ||
           isValidOwnedPendingR2Key(request.resource.data.pendingImageKey, request.auth.uid, submissionId));
-      allow read: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
+      allow get: if isAdminOrEditor() || (isAuthenticated() && (resource == null || (('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid)));
+      allow list: if isAdminOrEditor() || (isAuthenticated() && ('contributorId' in resource.data) && resource.data.contributorId == request.auth.uid);
       allow update: if isValidContentSubmissionPayload(request.resource.data) && (
         isAdminOrEditor() ||
         isOwnerCorrectionUpdateAllowed(resource.data, request.resource.data, submissionId)
