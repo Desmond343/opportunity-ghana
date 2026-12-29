@@ -410,7 +410,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </p>
 
                 {/* Primary & Secondary Calls to Action */}
-                <div className="og-hero-stagger-4 pt-1 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+                <div className="og-hero-stagger-4 pt-1 mb-0 lg:mb-6 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                   <button
                     type="button"
                     onClick={() => onNavigate('/opportunities')}
@@ -431,7 +431,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </div>
 
                 {/* Clean Micro-Trust Indicators */}
-                <div className="og-hero-stagger-4 pt-4 sm:pt-5 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 border-t border-slate-200/80 dark:border-slate-800/80">
+                <div className="hidden lg:flex og-hero-stagger-4 pt-4 sm:pt-5 flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 border-t border-slate-200/80 dark:border-slate-800/80">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-[#006B3F] dark:text-emerald-400 shrink-0" />
                     <span className="font-medium">Verified Official Sources</span>
@@ -526,7 +526,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             {/* ==================================================
                 PROMINENT HERO SEARCH BAR (Desktop, Tablet & Mobile)
                ================================================== */}
-            <div className="mt-8 sm:mt-11 lg:mt-14 max-w-5xl mx-auto">
+            <div className="hidden lg:block mt-8 sm:mt-11 lg:mt-14 max-w-5xl mx-auto">
               <form
                 onSubmit={handleSearchSubmit}
                 className="bg-white/95 dark:bg-[#141B29]/95 backdrop-blur-xl rounded-2xl p-2 sm:p-2.5 shadow-[0_14px_40px_rgba(15,23,42,0.09)] dark:shadow-[0_18px_46px_rgba(0,0,0,0.48)] border border-slate-200/90 dark:border-slate-700/80 focus-within:border-[#006B3F]/60 dark:focus-within:border-emerald-400/60 flex flex-col md:flex-row items-stretch md:items-center gap-2 transition-colors"
@@ -615,7 +615,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
              Inspired by reference video's sleek card strip,
              strictly showing live counts from services.
          ================================================== */}
-      <RevealOnScroll className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 sm:-mt-8">
+      <RevealOnScroll className="hidden lg:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 sm:-mt-8">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
           {platformMetrics.map((metric) => {
             const Icon = metric.icon;
@@ -657,7 +657,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* ==================================================
           3. OPPORTUNITY CATEGORY SECTION (Desktop & Mobile)
          ================================================== */}
-      <RevealOnScroll>
+      <RevealOnScroll className="hidden lg:block">
         <OpportunityCategorySection onNavigate={onNavigate} />
       </RevealOnScroll>
 
@@ -1269,9 +1269,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       )}
 
       {/* ==================================================
-          14. CONTRIBUTOR & DAILY ALERTS CTA (Desktop & Mobile)
+          14. CONTRIBUTOR & DAILY ALERTS CTA (Tablet & Desktop)
          ================================================== */}
-      <RevealOnScroll className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <RevealOnScroll className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative bg-gradient-to-br from-[#003822] via-[#006B3F] to-[#0B0F17] rounded-3xl p-6 sm:p-10 lg:p-14 text-white text-center space-y-6 shadow-[0_24px_60px_rgba(0,107,63,0.22)] dark:shadow-[0_26px_64px_rgba(0,0,0,0.55)] border border-emerald-500/25 overflow-hidden">
           {/* Brand-harmonized subtle radial lighting & dot texture */}
           <div className="absolute inset-0 opacity-12 bg-[radial-gradient(#FCD116_1px,transparent_1px)] [background-size:22px_22px] pointer-events-none" />
